@@ -46,10 +46,13 @@ class SMCParams:
     use_bias: bool = True
     # How Cristian marks his setups (Nov 2026 US30 markups):
     trigger: str = "choch_bos"  # "choch": enter after the CoC alone; "choch_bos": wait for a BOS too
-    entry_mode: str = "ob_fib"  # "fib": limit at entry_fib of the leg; "ob_fib": OB / fib-zone overlap
+    entry_mode: str = "ob_fib"  # "fib": limit at entry_fib of the leg; "ob_fib": OB / fib-zone overlap;
+    # "ob_near": the near edge of the leg's order block; "shallow": the shallower of fib and ob_near (fills more)
     entry_fib: float = 0.705
     target_mode: str = "rr"  # "rr": fixed RR; "fib_ext": the -tp_ext extension of the leg
     tp_ext: float = 0.5
+    stop_pad: float = 0.0  # widen the stop by this fraction of the risk
+    origin_in_zone: float | None = None  # leg origin must sit inside the zone, +/- this fraction of its width
     require_sweep: bool = False  # the leg origin must take out the lows/highs of sweep_minutes before it
     sweep_minutes: int = 60
 
@@ -60,6 +63,17 @@ def cristian(**kw) -> "SMCParams":
     base = dict(trigger="choch", entry_mode="fib", entry_fib=0.705, target_mode="fib_ext",
                 tp_ext=0.5, require_sweep=True, buffer_pips=0.0, session=(7, 15),
                 use_bias=False)  # he also takes counter-trend setups (target capped at the next POI)
+    base.update(kw)
+    return SMCParams(**base)
+
+
+def cristian_v2(**kw) -> "SMCParams":
+    """After his labels of 23-27 Nov 2026: M15 zones, the CoC leg must start at the
+    zone (not mid-move), entry at the shallower of 0.705 and the order block's near
+    edge (his takes mostly never filled at 0.705), no new setups after 12:00 Rome."""
+    base = dict(trigger="choch", entry_mode="shallow", entry_fib=0.705, target_mode="fib_ext",
+                tp_ext=0.5, require_sweep=False, buffer_pips=0.0, session=(7, 12), use_bias=False,
+                poi_tf="M15", swing_n_ltf=3, origin_in_zone=0.25)
     base.update(kw)
     return SMCParams(**base)
 
@@ -157,13 +171,20 @@ def _order(ev, d, hi, lo, placed, buffer, p, at, z, low_arr, high_arr):
         rng = ext - ev.origin_price
         if rng <= 0:
             return None
+        fib = ext - p.entry_fib * rng
         if p.entry_mode == "fib":
-            entry = ext - p.entry_fib * rng
+            entry = fib
+        elif p.entry_mode == "ob_near":
+            entry = ev.ob_high
+        elif p.entry_mode == "shallow":
+            entry = max(fib, ev.ob_high)
         else:
             f_hi, f_lo = ext - p.fib_lo * rng, ext - p.fib_hi * rng
             top, bot = min(f_hi, ev.ob_high), max(f_lo, ev.ob_low)
             entry = top if top > bot else (ev.ob_low + ev.ob_high) / 2
-        stop = ev.origin_price - buffer
+        ob_stop = p.entry_mode in ("ob_near", "shallow")  # stop beyond the whole order block
+        stop = (min(ev.origin_price, ev.ob_low) if ob_stop else ev.origin_price) - buffer
+        stop -= p.stop_pad * max(entry - stop, 0)
         if entry <= stop:
             return None
         target = ext + p.tp_ext * rng if p.target_mode == "fib_ext" else entry + p.rr * (entry - stop)
@@ -174,13 +195,20 @@ def _order(ev, d, hi, lo, placed, buffer, p, at, z, low_arr, high_arr):
         rng = ev.origin_price - ext
         if rng <= 0:
             return None
+        fib = ext + p.entry_fib * rng
         if p.entry_mode == "fib":
-            entry = ext + p.entry_fib * rng
+            entry = fib
+        elif p.entry_mode == "ob_near":
+            entry = ev.ob_low
+        elif p.entry_mode == "shallow":
+            entry = min(fib, ev.ob_low)
         else:
             f_lo, f_hi = ext + p.fib_lo * rng, ext + p.fib_hi * rng
             bot, top = max(f_lo, ev.ob_low), min(f_hi, ev.ob_high)
             entry = bot if top > bot else (ev.ob_low + ev.ob_high) / 2
-        stop = ev.origin_price + buffer
+        ob_stop = p.entry_mode in ("ob_near", "shallow")
+        stop = (max(ev.origin_price, ev.ob_high) if ob_stop else ev.origin_price) + buffer
+        stop += p.stop_pad * max(stop - entry, 0)
         if entry >= stop:
             return None
         target = ext - p.tp_ext * rng if p.target_mode == "fib_ext" else entry - p.rr * (stop - entry)
@@ -188,6 +216,10 @@ def _order(ev, d, hi, lo, placed, buffer, p, at, z, low_arr, high_arr):
         sweep = bool(prior.size) and ev.origin_price > prior.max()
     if p.require_sweep and not sweep:
         return None
+    if p.origin_in_zone is not None:
+        tol = p.origin_in_zone * (z.ob_high - z.ob_low)
+        if not (z.ob_low - tol <= ev.origin_price <= z.ob_high + tol):
+            return None
     return Order(
         placed=placed,
         expires=placed + pd.Timedelta(minutes=p.order_minutes),

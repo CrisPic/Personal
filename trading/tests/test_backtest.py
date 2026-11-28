@@ -258,3 +258,37 @@ def test_review_page_has_a_card_per_candidate(walk):
     o = orders[0]
     shown = walk[(walk.index >= o.placed - pd.Timedelta(minutes=120)) & (walk.index < o.placed)]
     assert review.svg(walk, o).count('class="wick"') == len(shown)
+
+
+def test_v2_entries_are_no_deeper_than_the_fib(walk):
+    inst = get_instrument("EURUSD")
+    p = smc.cristian_v2(poi_tf="H1", origin_in_zone=None)
+    orders = smc.generate(walk, inst, p)
+    _check_orders(orders, walk)
+    for o in orders:
+        assert 7 <= o.placed.tz_convert("Europe/Rome").hour < 12
+    v1 = {o.placed: o for o in smc.generate(walk, inst, smc.cristian_v2(poi_tf="H1", origin_in_zone=None, entry_mode="fib"))}
+    for o in orders:  # same setups, entry never deeper than the 0.705 fib
+        if o.placed in v1:
+            f = v1[o.placed]
+            assert (o.entry >= f.entry - 1e-12) if o.direction == 1 else (o.entry <= f.entry + 1e-12)
+
+
+def test_origin_in_zone_filters(walk):
+    inst = get_instrument("EURUSD")
+    loose = smc.generate(walk, inst, smc.cristian_v2(poi_tf="H1", origin_in_zone=None))
+    strict = smc.generate(walk, inst, smc.cristian_v2(poi_tf="H1", origin_in_zone=0.0))
+    assert len(strict) < len(loose)
+    for o in strict:
+        assert o.meta["zone_low"] <= o.meta["origin"] <= o.meta["zone_high"]
+
+
+def test_labels_reader_handles_semicolons(tmp_path):
+    from tradekit.labels import read_labels, _set
+    f = tmp_path / "l.csv"
+    f.write_text("id;placed;direction;entry;stop;label;note\n1;2026-11-23T07:50:00+00:00;-1;1;2;Skip;x\n2;2026-11-23T09:36:00+00:00;1;1;0;take;\n3;2026-11-23T10:00:00+00:00;1;1;0;;\n")
+    t = read_labels(str(f))
+    assert list(t.label) == ["skip", "take"]
+    p = _set(smc.cristian_v2(), "origin_in_zone=none")
+    p = _set(p, "session=7,13")
+    assert p.origin_in_zone is None and p.session == (7, 13)
