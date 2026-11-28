@@ -140,9 +140,11 @@ def main(argv=None) -> int:
     ap.add_argument("--poi", default="M15,H1", help="zone timeframes, comma-separated")
     ap.add_argument("--swing", type=int, default=3, help="M1 swing size for the CoC")
     ap.add_argument("--sweep", action="store_true", help="only setups with a liquidity sweep")
+    ap.add_argument("--preset", choices=["v1", "v2"], default="v1", help="v2: rules after the 23-27 Nov labels")
     ap.add_argument("--out", default=str(RESULTS / "review"))
     a = ap.parse_args(argv)
-    p = smc.cristian(require_sweep=a.sweep, swing_n_ltf=a.swing)
+    p = (smc.cristian_v2(require_sweep=a.sweep) if a.preset == "v2"
+         else smc.cristian(require_sweep=a.sweep, swing_n_ltf=a.swing))
     m1, orders, outcome = candidates(a.instrument, a.start, a.end, a.poi.split(","), p)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
