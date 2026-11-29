@@ -292,3 +292,21 @@ def test_labels_reader_handles_semicolons(tmp_path):
     p = _set(smc.cristian_v2(), "origin_in_zone=none")
     p = _set(p, "session=7,13")
     assert p.origin_in_zone is None and p.session == (7, 13)
+
+
+def test_review_explains_setups_and_draws_htf(walk):
+    from tradekit import review
+    inst = get_instrument("EURUSD")
+    orders = smc.generate(walk, inst, smc.cristian_v2())[:4]
+    assert orders and all("touch_time" in o.meta and "ext" in o.meta for o in orders)
+    ctx = review.context(walk, inst.chart_clock)
+    for o in orders:
+        o.meta["poi_tf"] = "M15"
+        why, score = review.explain(o, ctx)
+        assert 0 <= score <= 4 and any("CoC" in w for w in why) and any("Zone" in w for w in why)
+        # HTF chart draws nothing at or after the order time
+        h1 = ctx["H1"][0]
+        bars = h1[(h1.index >= o.placed - pd.Timedelta(days=3)) & (h1.index + pd.Timedelta(hours=1) <= o.placed)]
+        assert review.htf_svg(h1[h1.index >= o.placed - pd.Timedelta(days=3)], o, "H1").count('class="wick"') == len(bars)
+    html = review.page("EURUSD", walk, orders, ctx)
+    assert html.count('class="why"') == len(orders) and "H1 · last 3 days" in html

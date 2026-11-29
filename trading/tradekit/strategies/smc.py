@@ -154,6 +154,9 @@ def generate(m1: pd.DataFrame, inst: Instrument, p: SMCParams = SMCParams()) -> 
                 continue
             od = _order(ev, d, lhi, llo, placed, buffer, p, _idx(tn, ev.time), z, lo, hi)
             if od is not None:
+                od.meta.update(zone_kind=z.kind, zone_level=float(z.level), zone_ob_time=poi.index[z.ob_bar],
+                               touch_time=t[touch], break_time=ev.time,
+                               origin_time=ltf_df.index[ev.origin_bar], ltf=p.ltf)
                 orders.append(od)
                 setups += 1
             if setups >= 1 + p.reentries:
@@ -190,6 +193,7 @@ def _order(ev, d, hi, lo, placed, buffer, p, at, z, low_arr, high_arr):
         target = ext + p.tp_ext * rng if p.target_mode == "fib_ext" else entry + p.rr * (entry - stop)
         prior = low_arr[look]
         sweep = bool(prior.size) and ev.origin_price < prior.min()
+        swept = float(prior.min()) if prior.size else None
     else:
         ext = lo[o:b + 1].min()
         rng = ev.origin_price - ext
@@ -214,6 +218,7 @@ def _order(ev, d, hi, lo, placed, buffer, p, at, z, low_arr, high_arr):
         target = ext - p.tp_ext * rng if p.target_mode == "fib_ext" else entry - p.rr * (stop - entry)
         prior = high_arr[look]
         sweep = bool(prior.size) and ev.origin_price > prior.max()
+        swept = float(prior.max()) if prior.size else None
     if p.require_sweep and not sweep:
         return None
     if p.origin_in_zone is not None:
@@ -229,7 +234,9 @@ def _order(ev, d, hi, lo, placed, buffer, p, at, z, low_arr, high_arr):
         target=float(target),
         tag="A",
         meta={"zone_time": z.time, "zone_low": float(z.ob_low), "zone_high": float(z.ob_high),
-              "sweep": bool(sweep), "kind": ev.kind, "level": float(ev.level), "origin": float(ev.origin_price)},
+              "sweep": bool(sweep), "kind": ev.kind, "level": float(ev.level), "origin": float(ev.origin_price),
+              "ext": float(ext), "fib": float(fib), "swept_level": swept,
+              "ltf_ob_low": float(ev.ob_low), "ltf_ob_high": float(ev.ob_high)},
     )
 
 
