@@ -56,3 +56,18 @@ python -m tradekit.backtest A all --rr 2.5 --no-bias
 
 Trades are written to `results/` (gitignored). On a random walk both strategies
 lose slightly after costs, as they should: a positive result there would mean lookahead.
+
+## Structural-range CoC (Phantom rules)
+
+`tradekit/structure_range.py` maps structure the way the Phantom Trading slides do:
+only the range's protected low/high counts for a CHoCH, internal swings are
+ignored, a high or low needs a pullback of `min_pullback` candles to become real,
+and `hard_close=True` waits for a candle that opens beyond the broken level.
+`smc.phantom()` uses it (M5 CoC by default, `ltf="M1"` to compare), enters in
+the zone (refined on M1) and uses the Fib band only as a confluence check.
+
+```bash
+python -m tradekit.labels labels/*.csv --preset phantom --set ltf=M1
+python -m tradekit.phantom_grid labels/*.csv --start 2024-01 --end 2025-10 --out results/phantom_grid.csv
+python -m tradekit.backtest A US30 --preset phantom
+```
