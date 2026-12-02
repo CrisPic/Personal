@@ -269,11 +269,27 @@ def main(argv=None) -> int:
     ap.add_argument("--poi", default="M15,H1", help="zone timeframes, comma-separated")
     ap.add_argument("--swing", type=int, default=3, help="M1 swing size for the CoC")
     ap.add_argument("--sweep", action="store_true", help="only setups with a liquidity sweep")
-    ap.add_argument("--preset", choices=["v1", "v2"], default="v1", help="v2: rules after the 23-27 Nov labels")
+    ap.add_argument("--preset", choices=["v1", "v2", "phantom"], default="v1",
+                    help="v2: rules after the 23-27 Nov labels; phantom: structural-range CoC (see --ltf)")
+    ap.add_argument("--ltf", default="M5", help="phantom: CoC timeframe (M5 or M1)")
+    ap.add_argument("--session", default=None, help="phantom: session hours, e.g. 7-15")
+    ap.add_argument("--bias", action="store_true", help="phantom: only trade with the 4H range bias")
+    ap.add_argument("--hard-close", action="store_true", help="phantom: require a hard close")
+    ap.add_argument("--fib", action="store_true", help="phantom: require the zone in the 0.5-0.79 Fib band")
+    ap.add_argument("--any-zone", action="store_true", help="phantom: drop the leg-origin-in-zone rule")
     ap.add_argument("--out", default=str(RESULTS / "review"))
     a = ap.parse_args(argv)
-    p = (smc.cristian_v2(require_sweep=a.sweep) if a.preset == "v2"
-         else smc.cristian(require_sweep=a.sweep, swing_n_ltf=a.swing))
+    if a.preset == "phantom":
+        kw = dict(ltf=a.ltf, use_bias=a.bias, hard_close=a.hard_close,
+                  fib_band=(0.5, 0.79) if a.fib else None)
+        if a.session:
+            kw["session"] = tuple(int(x) for x in a.session.split("-"))
+        if a.any_zone:
+            kw["origin_in_zone"] = None
+        p = smc.phantom(**kw)
+    else:
+        p = (smc.cristian_v2(require_sweep=a.sweep) if a.preset == "v2"
+             else smc.cristian(require_sweep=a.sweep, swing_n_ltf=a.swing))
     m1, orders, outcome = candidates(a.instrument, a.start, a.end, a.poi.split(","), p)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)

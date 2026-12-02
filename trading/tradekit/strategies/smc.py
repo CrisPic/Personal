@@ -117,7 +117,11 @@ def generate(m1: pd.DataFrame, inst: Instrument, p: SMCParams = SMCParams()) -> 
 
     bias = None
     if p.use_bias:
-        b = breaks_frame(find_breaks(resample(m1, p.bias_tf, clock), p.swing_n_htf))
+        htf = resample(m1, p.bias_tf, clock)
+        if p.structure == "range":  # the 4H anchor: direction of the structural range
+            b = breaks_frame(find_range_breaks(htf, p.min_pullback, p.hard_close))
+        else:
+            b = breaks_frame(find_breaks(htf, p.swing_n_htf))
         if not b.empty:
             b["known_at"] = b["time"] + pd.Timedelta(TIMEFRAMES[p.bias_tf])
             bias = b.set_index("known_at")["direction"].sort_index()

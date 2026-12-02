@@ -17,17 +17,22 @@ from .backtest import run_one
 from .labels import read_labels, score
 from .strategies import smc
 
+W = (7, 15)  # wider session, Italian time
+
 VARIANTS: dict[str, smc.SMCParams] = {
-    "v2 (old M1 swing CoC)": smc.cristian_v2(),
-    "M1 range CoC, hard close, fib": smc.phantom(ltf="M1"),
-    "M1 range CoC, hard close": smc.phantom(ltf="M1", fib_band=None),
-    "M1 range CoC, fib": smc.phantom(ltf="M1", hard_close=False),
-    "M1 range CoC": smc.phantom(ltf="M1", hard_close=False, fib_band=None),
-    "M5 range CoC, hard close, fib": smc.phantom(ltf="M5"),
-    "M5 range CoC, hard close": smc.phantom(ltf="M5", fib_band=None),
-    "M5 range CoC, fib": smc.phantom(ltf="M5", hard_close=False),
-    "M5 range CoC": smc.phantom(ltf="M5", hard_close=False, fib_band=None),
-    "M5 range CoC, any origin": smc.phantom(ltf="M5", hard_close=False, fib_band=None, origin_in_zone=None),
+    "M1 HC fib (PR #24 best)": smc.phantom(ltf="M1"),
+    "M1 HC fib + 4H bias": smc.phantom(ltf="M1", use_bias=True),
+    "M1 HC fib, 07-15, + 4H bias": smc.phantom(ltf="M1", use_bias=True, session=W),
+    "M5, 07-15, any zone": smc.phantom(ltf="M5", hard_close=False, fib_band=None, origin_in_zone=None, session=W),
+    "M5, 07-15, any zone, + 4H bias": smc.phantom(ltf="M5", hard_close=False, fib_band=None, origin_in_zone=None,
+                                                  session=W, use_bias=True),
+    "M5, 07-15, any zone, fib, + 4H bias": smc.phantom(ltf="M5", hard_close=False, origin_in_zone=None,
+                                                       session=W, use_bias=True),
+    "M5 HC, 07-15, any zone, + 4H bias": smc.phantom(ltf="M5", fib_band=None, origin_in_zone=None,
+                                                     session=W, use_bias=True),
+    "M5, 07-15, any zone, M5 entry, + 4H bias": smc.phantom(ltf="M5", hard_close=False, fib_band=None,
+                                                            origin_in_zone=None, session=W, use_bias=True,
+                                                            entry_tf=None),
 }
 
 
