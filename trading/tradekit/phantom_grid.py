@@ -17,22 +17,16 @@ from .backtest import run_one
 from .labels import read_labels, score
 from .strategies import smc
 
-W = (7, 15)  # wider session, Italian time
-
 VARIANTS: dict[str, smc.SMCParams] = {
-    "M1 HC fib (PR #24 best)": smc.phantom(ltf="M1"),
-    "M1 HC fib + 4H bias": smc.phantom(ltf="M1", use_bias=True),
-    "M1 HC fib, 07-15, + 4H bias": smc.phantom(ltf="M1", use_bias=True, session=W),
-    "M5, 07-15, any zone": smc.phantom(ltf="M5", hard_close=False, fib_band=None, origin_in_zone=None, session=W),
-    "M5, 07-15, any zone, + 4H bias": smc.phantom(ltf="M5", hard_close=False, fib_band=None, origin_in_zone=None,
-                                                  session=W, use_bias=True),
-    "M5, 07-15, any zone, fib, + 4H bias": smc.phantom(ltf="M5", hard_close=False, origin_in_zone=None,
-                                                       session=W, use_bias=True),
-    "M5 HC, 07-15, any zone, + 4H bias": smc.phantom(ltf="M5", fib_band=None, origin_in_zone=None,
-                                                     session=W, use_bias=True),
-    "M5, 07-15, any zone, M5 entry, + 4H bias": smc.phantom(ltf="M5", hard_close=False, fib_band=None,
-                                                            origin_in_zone=None, session=W, use_bias=True,
-                                                            entry_tf=None),
+    "M5 as labelled (07-15, any zone, M1 entry)": smc.phantom(ltf="M5", hard_close=False, fib_band=None,
+                                                              origin_in_zone=None, session=(7, 15)),
+    "+ whole M5 candle entry": smc.phantom_m5(max_leg_minutes=None, max_leg_atr=None, cancel_hour=None),
+    "+ leg <= 60 min": smc.phantom_m5(max_leg_atr=None, cancel_hour=None),
+    "+ leg <= 6 ATR": smc.phantom_m5(cancel_hour=None),
+    "+ cancel at 14:00 (phantom_m5)": smc.phantom_m5(),
+    "phantom_m5 + 4H bias": smc.phantom_m5(use_bias=True),
+    "phantom_m5 + hard close": smc.phantom_m5(hard_close=True),
+    "phantom_m5, M1 entry": smc.phantom_m5(entry_tf="M1"),
 }
 
 

@@ -269,7 +269,7 @@ def main(argv=None) -> int:
     ap.add_argument("--poi", default="M15,H1", help="zone timeframes, comma-separated")
     ap.add_argument("--swing", type=int, default=3, help="M1 swing size for the CoC")
     ap.add_argument("--sweep", action="store_true", help="only setups with a liquidity sweep")
-    ap.add_argument("--preset", choices=["v1", "v2", "phantom"], default="v1",
+    ap.add_argument("--preset", choices=["v1", "v2", "phantom", "phantom_m5"], default="v1",
                     help="v2: rules after the 23-27 Nov labels; phantom: structural-range CoC (see --ltf)")
     ap.add_argument("--ltf", default="M5", help="phantom: CoC timeframe (M5 or M1)")
     ap.add_argument("--session", default=None, help="phantom: session hours, e.g. 7-15")
@@ -279,7 +279,9 @@ def main(argv=None) -> int:
     ap.add_argument("--any-zone", action="store_true", help="phantom: drop the leg-origin-in-zone rule")
     ap.add_argument("--out", default=str(RESULTS / "review"))
     a = ap.parse_args(argv)
-    if a.preset == "phantom":
+    if a.preset == "phantom_m5":
+        p = smc.phantom_m5(use_bias=a.bias)
+    elif a.preset == "phantom":
         kw = dict(ltf=a.ltf, use_bias=a.bias, hard_close=a.hard_close,
                   fib_band=(0.5, 0.79) if a.fib else None)
         if a.session:

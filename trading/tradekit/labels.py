@@ -81,12 +81,14 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="tradekit.labels")
     ap.add_argument("files", nargs="+")
     ap.add_argument("--instrument", default="US30")
-    ap.add_argument("--preset", choices=["v1", "v2", "phantom"], default="v2")
+    ap.add_argument("--preset", choices=["v1", "v2", "phantom", "phantom_m5"], default="v2")
     ap.add_argument("--set", action="append", default=[], help="param=value, repeatable")
     ap.add_argument("--window", type=int, default=15)
     a = ap.parse_args(argv)
     if a.preset == "phantom":
         p = smc.phantom()
+    elif a.preset == "phantom_m5":
+        p = smc.phantom_m5()
     elif a.preset == "v2":
         p = smc.cristian_v2()
     else:

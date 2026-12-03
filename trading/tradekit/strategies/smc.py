@@ -62,6 +62,10 @@ class SMCParams:
     hard_close: bool = False  # "range": a candle must also open beyond the level
     entry_tf: str | None = None  # refine the entry zone on this lower timeframe (e.g. M1 under an M5 CoC)
     fib_band: tuple[float, float] | None = None  # the entry zone must overlap this retracement band of the leg
+    # from Cristian's M5 labels of 3 Dec 2026 ("too late", "too big of a setup")
+    max_leg_minutes: int | None = None  # CoC leg: from its origin to the confirmation, at most this long
+    max_leg_atr: float | None = None  # CoC leg size at most this many ATR(50) of the CoC timeframe
+    cancel_hour: int | None = None  # Italian time: an unfilled order is cancelled at this hour
 
 
 def cristian(**kw) -> "SMCParams":
@@ -100,6 +104,16 @@ def phantom(**kw) -> "SMCParams":
     return SMCParams(**base)
 
 
+def phantom_m5(**kw) -> "SMCParams":
+    """After Cristian's M5 labels of 3 Dec 2026: M5 CoC, entry on the whole M5 order block
+    candle (wicks included, no M1 refinement), any zone, a quick and not oversized CoC leg,
+    orders cancelled at 14:00."""
+    base = dict(ltf="M5", entry_tf=None, hard_close=False, fib_band=None, origin_in_zone=None,
+                session=(7, 15), max_leg_minutes=60, max_leg_atr=6.0, cancel_hour=14)
+    base.update(kw)
+    return phantom(**base)
+
+
 def ltf_breaks(df: pd.DataFrame, p: "SMCParams") -> pd.DataFrame:
     if p.structure == "range":
         return breaks_frame(find_range_breaks(df, p.min_pullback, p.hard_close))
@@ -136,6 +150,7 @@ def generate(m1: pd.DataFrame, inst: Instrument, p: SMCParams = SMCParams()) -> 
     tn = t.tz_convert("UTC").tz_localize(None).to_numpy()
     lo, hi, cl, op = (m1[k].to_numpy(float) for k in ("low", "high", "close", "open"))
     llo, lhi = ltf_df["low"].to_numpy(float), ltf_df["high"].to_numpy(float)
+    ltf_atr = pd.Series(lhi - llo).rolling(50, min_periods=10).mean().to_numpy()
     buffer = p.buffer_pips * inst.pip
     orders: list[Order] = []
 
@@ -184,7 +199,7 @@ def generate(m1: pd.DataFrame, inst: Instrument, p: SMCParams = SMCParams()) -> 
             hour = placed.tz_convert("Europe/Rome").hour
             if not (p.session[0] <= hour < p.session[1]):
                 continue
-            ctx = {"tn": tn, "open": op, "close": cl, "ltf_index": ltf_df.index}
+            ctx = {"tn": tn, "open": op, "close": cl, "ltf_index": ltf_df.index, "atr": ltf_atr}
             od = _order(ev, d, lhi, llo, placed, buffer, p, _idx(tn, ev.time), z, lo, hi, ctx)
             if od is not None:
                 od.meta.update(zone_kind=z.kind, zone_level=float(z.level), zone_ob_time=poi.index[z.ob_bar],
@@ -288,13 +303,21 @@ def _order(ev, d, hi, lo, placed, buffer, p, at, z, low_arr, high_arr, ctx=None)
         fib_ok = bool(ob_low <= b_hi and ob_high >= b_lo)
         if not fib_ok:
             return None
+    if ctx is not None:
+        if p.max_leg_minutes is not None:
+            if placed - ctx["ltf_index"][o] > pd.Timedelta(minutes=p.max_leg_minutes):
+                return None
+        if p.max_leg_atr is not None:
+            a = ctx["atr"][b]
+            if np.isfinite(a) and a > 0 and rng / a > p.max_leg_atr:
+                return None
     if p.origin_in_zone is not None:
         tol = p.origin_in_zone * (z.ob_high - z.ob_low)
         if not (z.ob_low - tol <= ev.origin_price <= z.ob_high + tol):
             return None
     return Order(
         placed=placed,
-        expires=placed + pd.Timedelta(minutes=p.order_minutes),
+        expires=_expiry(placed, p),
         direction=d,
         entry=float(entry),
         stop=float(stop),
@@ -305,6 +328,16 @@ def _order(ev, d, hi, lo, placed, buffer, p, at, z, low_arr, high_arr, ctx=None)
               "ext": float(ext), "fib": float(fib), "swept_level": swept,
               "ltf_ob_low": float(ob_low), "ltf_ob_high": float(ob_high), "fib_ok": fib_ok},
     )
+
+
+def _expiry(placed, p) -> pd.Timestamp:
+    exp = placed + pd.Timedelta(minutes=p.order_minutes)
+    if p.cancel_hour is not None:
+        local = placed.tz_convert("Europe/Rome")
+        cut = local.normalize() + pd.Timedelta(hours=p.cancel_hour)
+        if local < cut:
+            exp = min(exp, cut.tz_convert(placed.tz))
+    return exp
 
 
 def _ratio(tf: str) -> int:
