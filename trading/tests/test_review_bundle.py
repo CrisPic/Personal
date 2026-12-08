@@ -39,9 +39,11 @@ def test_build_packs_candles_around_each_trade(tmp_path):
         assert all(len(r) == 5 for r in rows)
     placed = pd.Timestamp("2024-03-07 08:05", tz="UTC").timestamp()
     m1s = [r[0] for r in b["candles"]["M1"]]
-    # M1 window: 3 h before the order, 1 h after the exit (or 4 h after an unfilled order)
-    assert min(m1s) == placed - 3 * 3600
-    assert max(m1s) == pd.Timestamp("2024-03-07 14:00", tz="UTC").timestamp()
+    # M1 window: WINDOWS before the order, after the exit (an unfilled order counts as ending 4 h later)
+    before, after = rb.WINDOWS["M1"]
+    assert min(m1s) == placed - before.total_seconds()
+    unfilled_end = pd.Timestamp("2024-03-07 09:00", tz="UTC") + rb.NO_EXIT + after
+    assert max(m1s) == unfilled_end.timestamp()
     assert 1_600_000_000 < m1s[0] < 2_000_000_000  # epoch seconds, not ms or ns
     t0 = b["trades"][0]
     assert t0["placed"].startswith("2024-03-07T08:05") and t0["R"] == 3.8
@@ -65,3 +67,18 @@ def test_missing_market_data_still_builds(tmp_path, monkeypatch):
     monkeypatch.setattr(rb, "load_m1", nodata)
     b = rb.build(str(trades_csv(tmp_path)))
     assert b["candles"] == {} and len(b["trades"]) == 2
+
+
+def test_order_blocks_are_boxes_with_a_life():
+    bars = m1(days=6)
+    from tradekit.data.resample import resample
+    h1 = resample(bars, "H1", "fx")
+    win = [(h1.index[0], h1.index[-1])]
+    obs = rb.order_blocks(h1, "H1", win, 2)
+    assert obs, "a random walk should leave some order blocks"
+    for tf, start, known, end, lo, hi, d, kind in obs:
+        assert tf == "H1" and lo <= hi and d in (1, -1) and kind in ("BOS", "CHoCH")
+        assert start < known and (end is None or end >= known)
+        if end is not None:  # spent by a close through the far side
+            c = h1.loc[pd.Timestamp(end, unit="s", tz="UTC"), "close"]
+            assert (c < lo) if d == 1 else (c > hi)
