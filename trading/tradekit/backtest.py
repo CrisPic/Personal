@@ -21,7 +21,7 @@ from . import ftmo, stats
 from .data.instruments import get_instrument, load_instruments
 from .data.store import load_m1
 from .engine import Costs, cost_filter, simulate
-from .strategies import ema_fib, smc
+from .strategies import ema_fib, poi_flow, smc
 
 RESULTS = Path(__file__).resolve().parents[1] / "results"
 
@@ -32,8 +32,18 @@ def costs_for(inst) -> Costs:
 
 def run_one(strategy: str, name: str, start: str | None, end: str | None, params, min_cost: float = 0.0) -> pd.DataFrame:
     inst = get_instrument(name)
-    m1 = load_m1(name, start, _end_exclusive(end))
-    if strategy == "A":
+    if isinstance(params, poi_flow.POIFlowParams):
+        # HTF zones need history: warm up two months before the start, keep orders from the start on
+        warm = (pd.Timestamp(start) - pd.DateOffset(months=2)).strftime("%Y-%m") if start else None
+        m1 = load_m1(name, warm, _end_exclusive(end))
+        orders = poi_flow.generate(m1, inst, params)
+        if start:
+            orders = [o for o in orders if o.placed >= pd.Timestamp(start, tz="UTC")]
+    else:
+        m1 = load_m1(name, start, _end_exclusive(end))
+    if isinstance(params, poi_flow.POIFlowParams):
+        pass
+    elif strategy == "A":
         orders = smc.generate(m1, inst, params)
     else:
         orders = ema_fib.generate(m1, inst, params)
@@ -90,7 +100,7 @@ def main(argv=None) -> int:
     ap.add_argument("--rr", type=float, help="Strategy A: fixed risk-reward")
     ap.add_argument("--tf", help="Strategy B: timeframe of the EMA cross (M2 or M3)")
     ap.add_argument("--no-bias", action="store_true", help="Strategy A: ignore the H4 bias")
-    ap.add_argument("--preset", choices=["cristian", "cristian_v2"], help="Strategy A: rules as drawn in Cristian's markups")
+    ap.add_argument("--preset", choices=["cristian", "cristian_v2", "poi_flow", "poi_flow_ny"], help="Strategy A: rules as drawn in Cristian's markups")
     ap.add_argument("--ltf", help="Strategy A: timeframe of the CHoCH/BOS confirmation (M1, M3, M5)")
     ap.add_argument("--min-cost", type=float, default=0.0, help="skip setups whose risk is under N times the trading cost")
     ap.add_argument("--tag", default="", help="suffix for the results files, so runs do not overwrite each other")
@@ -98,10 +108,11 @@ def main(argv=None) -> int:
 
     names = list(load_instruments()) if a.instruments == ["all"] else a.instruments
     if a.strategy == "A":
-        params = {"cristian": smc.cristian, "cristian_v2": smc.cristian_v2}.get(a.preset, smc.SMCParams)()
-        if a.rr:
+        params = {"cristian": smc.cristian, "cristian_v2": smc.cristian_v2, "poi_flow": poi_flow.POIFlowParams,
+                  "poi_flow_ny": poi_flow.with_ny}.get(a.preset, smc.SMCParams)()
+        if a.rr and not isinstance(params, poi_flow.POIFlowParams):
             params = replace(params, rr=a.rr)
-        if a.no_bias:
+        if a.no_bias and not isinstance(params, poi_flow.POIFlowParams):
             params = replace(params, use_bias=False)
         if a.ltf:
             params = replace(params, ltf=a.ltf)

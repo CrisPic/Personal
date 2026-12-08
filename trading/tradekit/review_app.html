@@ -199,7 +199,7 @@ code{font-family:var(--mono);font-size:12px;background:var(--sunk);padding:1px 4
           <span><i style="border-color:var(--accent)"></i>Entry</span>
           <span><i style="border-color:var(--dn)"></i>Stop</span>
           <span><i style="border-color:var(--up)"></i>Target</span>
-          <span><i style="border-color:var(--zone)"></i>Setup POI / entry OB</span>
+          <span><i style="border-color:var(--zone)"></i>HTF POI · M15 refined (dashed) · entry OB</span>
           <span><i style="border-color:var(--up)"></i><i style="border-color:var(--dn)"></i>Code OBs live at the order: 2 nearest demand below, 2 supply above</span>
           <span><i style="border-color:var(--warn)"></i>Your drawings</span>
           <span>Times are Italian (Europe/Rome)</span>
@@ -497,6 +497,9 @@ function renderDetail(){
   if (Number.isFinite(t.exitT)) f.push(`Exit <b>${fmtT(t.exitT)}</b>${Number.isFinite(t.exit)?` at <b>${fp(t.exit)}</b>`:""} · held ${dur(t.exitT - (t.entryT||t.placed))}`);
   const r = t.raw; if (r.zone_kind || r.poi_tf) f.push(`Zone <b>${esc(r.poi_tf||r.zone_kind)}</b>${r.zone_low?` ${fp(num(r.zone_low))}–${fp(num(r.zone_high))}`:""}`);
   if (r.sweep !== undefined && r.sweep !== "") f.push(`Sweep <b>${/true|1/i.test(r.sweep)?"yes":"no"}</b>`);
+  if (r.htf_tf) f.push(`HTF <b>${esc(r.htf_tf)}</b> ${fp(num(r.zone_low))}–${fp(num(r.zone_high))}`);
+  if (r.refine_low) f.push(`${esc(r.refine_tf||"M15")} <b>${fp(num(r.refine_low))}–${fp(num(r.refine_high))}</b>${/true/i.test(r.flip)?" flip":""}`);
+  if (r.counter !== undefined && r.counter !== "") f.push(/true/i.test(r.counter) ? `<b class="dn">Counter-trend</b> (M5 CHoCH ${Number.isFinite(ts(r.confirm_time)) ? fmtT(ts(r.confirm_time)) : "?"})` : `<b>With M15 trend</b>`);
   $("facts").innerHTML = f.map(x => `<span>${x}</span>`).join("");
   $("v-take").setAttribute("aria-pressed", v.v === "take"); $("v-skip").setAttribute("aria-pressed", v.v === "skip");
   $("tags").innerHTML = S.tags.map((g,i) => `<button class="tag" data-tag="${esc(g)}" aria-pressed="${(v.tags||[]).includes(g)}">${i<9?`<span class="kbd">${i+1}</span> `:""}${esc(g)}</button>`).join("");
@@ -581,6 +584,8 @@ function drawChart(t){
   const mk = [];
   const ev = (ms, text, color, shape, pos) => { if (Number.isFinite(ms) && ms/1000 >= bars[0][0] - step && ms/1000 <= bars[bars.length-1][0] + step) mk.push({time:snap(ms), position:pos, color, shape, text}); };
   ev(ts(r.origin_time), "leg", css("--mut"), "circle", t.dir > 0 ? "belowBar" : "aboveBar");
+  ev(ts(r.touch_time), "touch", css("--zone"), "circle", t.dir > 0 ? "belowBar" : "aboveBar");
+  ev(ts(r.bos_time), "BOS", css("--mut"), "square", t.dir > 0 ? "belowBar" : "aboveBar");
   ev(ts(r.break_time), "CoC", css("--zone"), "square", t.dir > 0 ? "aboveBar" : "belowBar");
   ev(t.placed, "order", css("--accent"), t.dir > 0 ? "arrowUp" : "arrowDown", t.dir > 0 ? "belowBar" : "aboveBar");
   ev(t.entryT, "fill", css("--accent"), "circle", t.dir > 0 ? "belowBar" : "aboveBar");
@@ -647,7 +652,10 @@ function paint(){
   }
   // 2. the trade's own POI and entry order block
   const z0 = ts(r.zone_ob_time) || ts(r.zone_time), zl = num(r.zone_low), zh = num(r.zone_high);
-  if (Number.isFinite(z0) && Number.isFinite(zl)) rect(g, z0/1000, endS, zl, zh, alpha(css("--zone"), .14), css("--zone"), `setup POI${r.poi_tf ? " " + r.poi_tf : ""}`, null, plotW, 1.5);
+  if (Number.isFinite(z0) && Number.isFinite(zl)) rect(g, z0/1000, endS, zl, zh, alpha(css("--zone"), .14), css("--zone"), `${r.htf_tf ? r.htf_tf + " POI" : "setup POI"}${r.poi_tf ? " " + r.poi_tf : ""}`, null, plotW, 1.5);
+  const fl = num(r.refine_low), fh = num(r.refine_high), f0 = ts(r.refine_time);
+  if (Number.isFinite(fl) && Number.isFinite(f0)) rect(g, f0/1000, endS, fl, fh, alpha(css("--zone"), .20), css("--zone"),
+    `${r.refine_tf || "M15"} refined${/true/i.test(r.flip) ? " · flip" : ""}`, [5,3], plotW, 1.5);
   const ol = num(r.ltf_ob_low), oh = num(r.ltf_ob_high), o0 = ts(r.origin_time);
   if (Number.isFinite(ol) && Number.isFinite(o0)) rect(g, o0/1000, endS, ol, oh, alpha(css("--zone"), .10), css("--zone"), "entry OB", [2,2], plotW);
   // 3. position box: order -> exit

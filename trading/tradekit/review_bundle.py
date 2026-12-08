@@ -33,8 +33,8 @@ MARKER = "/*__BUNDLE__*/null"
 
 # Candles kept around each trade: (before the order, after the exit).
 WINDOWS = {
-    "M1": (pd.Timedelta(hours=18), pd.Timedelta(hours=6)),
-    "M5": (pd.Timedelta(days=5), pd.Timedelta(days=1)),
+    "M1": (pd.Timedelta(hours=12), pd.Timedelta(hours=4)),
+    "M5": (pd.Timedelta(days=4), pd.Timedelta(days=1)),
     "M15": (pd.Timedelta(days=15), pd.Timedelta(days=2)),
     "H1": (pd.Timedelta(days=45), pd.Timedelta(days=5)),
     "H4": (pd.Timedelta(days=120), pd.Timedelta(days=15)),
