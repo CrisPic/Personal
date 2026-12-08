@@ -63,7 +63,7 @@ One page to check a backtest by eye: every trade on M1 / M5 / M15 / H1 / H4 cand
 (about 18 h of M1 up to 4 months of H4 around each trade) with the position box
 (order to exit), the setup POI and entry OB, the nearest live M15 / H1 / H4 order
 blocks found by `structure.py`, and the CoC / order / fill / exit markers; your own
-drawings (trend line, horizontal ray, box, fib with 0.618 / 0.705 / −0.5), saved per trade;
+drawings (trend line, horizontal ray, BOS / CHoCH lines, box, entry box with RR, fib with 0.618 / 0.705 / −0.5, text), saved per trade;
 Take or Skip with reasons and a note; and the stats (win rate, R, profit factor,
 equity curve with "only my Takes", drawdown, by session / weekday / month, and an
 FTMO check at your risk per trade). Times are Italian.
@@ -83,5 +83,6 @@ Dropping a labels CSV on a loaded run merges it (same direction, within 15 min).
 
 Keys: J/K or ↓/↑ move, T take, S skip, U clear, N next not reviewed,
 1–9 reasons, / note, Q/W/E/R/Y switch M1/M5/M15/H1/H4.
-Drawing: V pan/select, L line, H ray, B box, F fib, Delete removes the selected
-drawing, Esc cancels. Drawings go into the export as a `drawings` JSON column.
+Drawing: V pan/select, L line, H ray, G BOS, C CHoCH, B box, P entry box, F fib,
+X text. Drag a selected drawing's handles to extend or move it, double-click a
+text to edit it, Delete removes the selected drawing, Esc cancels. Drawings go into the export as a `drawings` JSON column.

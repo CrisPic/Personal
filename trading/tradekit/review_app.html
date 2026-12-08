@@ -72,6 +72,7 @@ h2{font-size:13px;margin:0;font-weight:600;text-transform:uppercase;letter-spaci
 #overlay{position:absolute;left:0;top:0;pointer-events:none;z-index:3}
 #overlay.drawing{pointer-events:auto;cursor:crosshair;touch-action:none}
 .tools{display:flex;gap:2px;flex-wrap:wrap}
+.textin{position:absolute;z-index:5;font:12px var(--sans);padding:2px 6px;border:1px solid var(--warn);border-radius:4px;background:var(--panel);color:var(--fg);min-width:160px}
 .tool{min-width:32px;padding:3px 8px;font-family:var(--mono);font-size:12px}
 .tool[aria-pressed=true],.chip[aria-pressed=true]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
 .chip{padding:2px 9px;font-size:12px;border-radius:99px}
@@ -193,7 +194,7 @@ code{font-family:var(--mono);font-size:12px;background:var(--sunk);padding:1px 4
             <button id="nextun" title="Next not reviewed (N)">Next unreviewed</button>
           </div>
         </div>
-        <div class="chartbar2"><div class="poibar" id="poibar"></div><span class="help">Your drawings save with this setup. Click one to select it, Delete removes it. Esc cancels a tool.</span></div>
+        <div class="chartbar2"><div class="poibar" id="poibar"></div><span class="help">Your drawings save with this setup. Click one to select it, drag its handles to extend or move it, Delete removes it, double-click a text to edit. Esc cancels a tool.</span></div>
         <div id="chart"></div>
         <div class="legend">
           <span><i style="border-color:var(--accent)"></i>Entry</span>
@@ -515,7 +516,7 @@ function dur(ms){ const m = Math.round(ms/60000); return m < 60 ? `${m} min` : m
 // your own drawings) is painted on an overlay canvas so each shape starts and ends at real times.
 let chart = null, series = null, axisLines = [], CH = null;   // CH: what the overlay needs for the current trade
 const TF_RANK = {M1:0,M5:1,M15:2,H1:3,H4:4};
-const TOOLS = {select:"V", line:"L", ray:"H", box:"B", fib:"F"};
+const TOOLS = {select:"V", line:"L", ray:"H", bos:"G", choch:"C", box:"B", pos:"P", fib:"F", text:"X"};
 const FIB = [1, 0.786, 0.705, 0.618, 0.5, 0, -0.28, -0.5];
 const D = { tool:"select", draft:null, selected:-1, magnet: store.get("btr:magnet", true), poi: store.get("btr:poi", {M15:true,H1:true,H4:true}) };
 function css(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
@@ -531,6 +532,8 @@ function ensureChart(){
     crosshair:{mode:0} });
   series = chart.addCandlestickSeries({priceLineVisible:false, lastValueVisible:false});
   const cv = document.createElement("canvas"); cv.id = "overlay"; el.appendChild(cv);
+  el.addEventListener("pointerdown", onHandleDown, true);
+  el.addEventListener("dblclick", e => { if (D.tool !== "select" || D.selected < 0) return; const d = (verdictOf(S.view[S.sel]).draw || [])[D.selected]; if (d && d.type === "text"){ e.stopPropagation(); askText(e, null, D.selected); } }, true);
   cv.addEventListener("pointerdown", onDown); cv.addEventListener("pointermove", onMove); cv.addEventListener("pointerup", onUp);
   chart.subscribeClick(p => { if (D.tool === "select" && p.point) pick(p.point.x, p.point.y); });
   themeChart(); loop(); return true;
@@ -565,8 +568,8 @@ function renderTFs(){
 }
 const POI_TFS = ["M15","H1","H4"];
 const TF_KEYS = ["Q","W","E","R","Y"];
-const toolName = {select:"Pan and select", line:"Trend line", ray:"Horizontal ray", box:"Box (zone / OB)", fib:"Fib retracement"};
-const toolIcon = {select:"↖", line:"╱", ray:"→", box:"▭", fib:"Fib"};
+const toolName = {select:"Pan and select", line:"Trend line", ray:"Horizontal ray", bos:"BOS: horizontal line from the broken level to the break", choch:"CHoCH: horizontal line from the broken level to the break", box:"Box (zone / OB)", pos:"Entry box: drag from entry to stop, then drag the target, stop or right edge", fib:"Fib retracement", text:"Text: click where it goes, type, Enter"};
+const toolIcon = {select:"↖", line:"╱", ray:"→", bos:"BOS", choch:"CHoCH", box:"▭", pos:"Entry", fib:"Fib", text:"T"};
 
 function drawChart(t){
   renderTFs();
@@ -668,7 +671,7 @@ function paint(){
   if (Number.isFinite(t.exit) && Number.isFinite(t.exitT) && t.status !== "nofill") seg(g, t.exitT/1000 - 4*TF_SEC[S.tf], t.exit, t.exitT/1000 + 4*TF_SEC[S.tf], t.exit, css("--fg"), 1, [2,2]);
   // 4. your drawings
   const mine = (verdictOf(t).draw || []);
-  mine.forEach((d, i) => shape(g, d, i === D.selected, plotW));
+  mine.forEach((d, i) => shape(g, D.draftSel && D.draftSel.i === i ? D.draftSel.d : d, i === D.selected, plotW));
   if (D.draft) shape(g, D.draft, true, plotW);
   g.restore();
 }
@@ -701,7 +704,19 @@ function shape(g, d, sel, plotW){
   const x0 = xOf(d.t1), y0 = yOf(d.p1); if (x0 == null || y0 == null) return;
   const x1 = d.t2 != null ? xOf(d.t2) : null, y1 = d.p2 != null ? yOf(d.p2) : null;
   g.strokeStyle = c; g.fillStyle = c; g.lineWidth = w;
-  if (d.type === "ray"){ g.beginPath(); g.moveTo(x0,y0); g.lineTo(plotW,y0); g.stroke(); g.fillText(fp(d.p1), x0 + 4, y0 - 14); }
+  if (d.type === "bos" || d.type === "choch"){ const L = Math.min(x0,x1), R = Math.max(x0,x1);
+    g.beginPath(); g.moveTo(L,y0); g.lineTo(R,y0); g.stroke();
+    const lab = d.type === "bos" ? "BOS" : "CHoCH", tw = g.measureText(lab).width; g.fillText(lab, (L+R)/2 - tw/2, y0 - 14); }
+  else if (d.type === "pos"){ const L = Math.min(x0,x1), R = Math.max(x0,x1), ys = yOf(d.p2), yt = yOf(d.p3); if (ys == null || yt == null) return;
+    g.fillStyle = alpha(css("--up"), .15); g.fillRect(L, Math.min(y0,yt), R-L, Math.abs(yt-y0));
+    g.fillStyle = alpha(css("--dn"), .15); g.fillRect(L, Math.min(y0,ys), R-L, Math.abs(ys-y0));
+    for (const [y, col] of [[y0, c], [ys, css("--dn")], [yt, css("--up")]]){ g.strokeStyle = col; g.beginPath(); g.moveTo(L,y); g.lineTo(R,y); g.stroke(); }
+    const risk = Math.abs(d.p1 - d.p2), rr = risk ? Math.abs(d.p3 - d.p1) / risk : 0, long = d.p2 < d.p1;
+    g.fillStyle = c; g.fillText(`${long?"Long":"Short"} ${fp(d.p1)} · RR ${rr.toFixed(2)}`, L + 4, y0 + (long ? 3 : -14));
+    g.fillStyle = css("--dn"); g.fillText(`stop ${fp(d.p2)}`, L + 4, ys + (long ? -14 : 3));
+    g.fillStyle = css("--up"); g.fillText(`target ${fp(d.p3)}`, L + 4, yt + (long ? 3 : -14)); }
+  else if (d.type === "text"){ g.font = "12px " + (css("--sans") || "sans-serif"); g.fillStyle = c; g.fillText(d.text || "", x0, y0 - 7); g.font = "10.5px " + (css("--mono") || "monospace"); }
+  else if (d.type === "ray"){ g.beginPath(); g.moveTo(x0,y0); g.lineTo(plotW,y0); g.stroke(); g.fillText(fp(d.p1), x0 + 4, y0 - 14); }
   else if (d.type === "line"){ g.beginPath(); g.moveTo(x0,y0); g.lineTo(x1,y1); g.stroke(); }
   else if (d.type === "box"){ g.fillStyle = alpha(c, .14); g.fillRect(Math.min(x0,x1), Math.min(y0,y1), Math.abs(x1-x0), Math.abs(y1-y0)); g.strokeRect(Math.min(x0,x1)+.5, Math.min(y0,y1)+.5, Math.abs(x1-x0), Math.abs(y1-y0));
     g.fillStyle = c; g.fillText(`${fp(Math.min(d.p1,d.p2))}–${fp(Math.max(d.p1,d.p2))}`, Math.min(x0,x1) + 4, Math.min(y0,y1) + 3); }
@@ -713,7 +728,7 @@ function shape(g, d, sel, plotW){
       g.beginPath(); g.moveTo(L,y); g.lineTo(R,y); g.stroke(); g.fillText(`${lv} · ${fp(p)}`, R + 4, y - 6); }
     g.globalAlpha = 1;
   }
-  if (sel){ for (const [x,y] of [[x0,y0],[x1,y1]]) if (x != null && y != null){ g.fillStyle = css("--panel"); g.fillRect(x-3,y-3,6,6); g.strokeRect(x-3.5,y-3.5,7,7); } }
+  if (sel){ for (const [x,y] of handlesOf(d)) if (x != null && y != null){ g.fillStyle = css("--panel"); g.fillRect(x-3,y-3,6,6); g.strokeRect(x-3.5,y-3.5,7,7); } }
 }
 
 /* ---------- drawing tools ---------- */
@@ -733,17 +748,21 @@ function onDown(e){
   if (D.tool === "select" || !CH) return;
   const pt = pointAt(e); if (!pt) return; e.preventDefault(); $("overlay").setPointerCapture(e.pointerId);
   if (D.tool === "ray"){ commit({type:"ray", t1:pt.t, p1:pt.p}); return; }
-  if (D.draft && D.draft.pending){ D.draft.t2 = pt.t; D.draft.p2 = pt.p; commit(D.draft); return; }
+  if (D.tool === "text"){ askText(e, pt); return; }
+  if (D.draft && D.draft.pending){ D.draft.t2 = pt.t; if (!(D.draft.type === "bos" || D.draft.type === "choch")) D.draft.p2 = pt.p; commit(D.draft); return; }
   D.draft = {type:D.tool, t1:pt.t, p1:pt.p, t2:pt.t, p2:pt.p, x0:e.clientX, y0:e.clientY}; dirty = true;
 }
-function onMove(e){ if (!D.draft) return; const pt = pointAt(e); if (!pt) return; D.draft.t2 = pt.t; D.draft.p2 = pt.p; dirty = true; }
+function onMove(e){ if (!D.draft) return; const pt = pointAt(e); if (!pt) return; D.draft.t2 = pt.t; D.draft.p2 = (D.draft.type === "bos" || D.draft.type === "choch") ? D.draft.p1 : pt.p; dirty = true; }
 function onUp(e){
   if (!D.draft) return;
   if (Math.hypot(e.clientX - D.draft.x0, e.clientY - D.draft.y0) > 5) commit(D.draft);
   else D.draft.pending = true; // click, move, click
 }
 function commit(d){
-  const {type, t1, p1, t2, p2} = d; const clean = type === "ray" ? {type, t1, p1} : {type, t1, p1, t2, p2};
+  const {type, t1, p1, p2} = d; let {t2} = d;
+  let clean = type === "ray" ? {type, t1, p1} : type === "text" ? {type, t1, p1, text:d.text} : {type, t1, p1, t2, p2};
+  if (type === "bos" || type === "choch") clean = {type, t1:Math.min(t1,t2), p1, t2:Math.max(t1,t2), p2:p1};
+  if (type === "pos"){ if (t2 < t1 + 10*TF_SEC[S.tf]) t2 = t1 + 20*TF_SEC[S.tf]; clean = {type, t1, p1, t2, p2, p3: p1 + 2*(p1 - p2)}; }
   const list = (verdictOf(S.view[S.sel]).draw || []).concat([clean]);
   setVerdict({draw: list}); D.draft = null; setTool("select"); D.selected = list.length - 1; renderList(); dirty = true;
 }
@@ -757,10 +776,59 @@ function distTo(d, x, y){
   const segD = (ax, ay, bx, by) => { const L = (bx-ax)**2 + (by-ay)**2; let u = L ? ((x-ax)*(bx-ax) + (y-ay)*(by-ay)) / L : 0; u = Math.max(0, Math.min(1, u)); return Math.hypot(x - (ax + u*(bx-ax)), y - (ay + u*(by-ay))); };
   if (d.type === "ray") return x >= x0 - 5 ? Math.abs(y - y0) : 1e9;
   if (d.type === "line") return segD(x0,y0,x1,y1);
+  if (d.type === "bos" || d.type === "choch") return segD(Math.min(x0,x1),y0,Math.max(x0,x1),y0);
+  if (d.type === "text"){ const w = (d.text||"").length * 7 + 4; return x >= x0 - 3 && x <= x0 + w && Math.abs(y - y0) < 10 ? 0 : 1e9; }
+  if (d.type === "pos"){ const L = Math.min(x0,x1), R = Math.max(x0,x1), ys = yOf(d.p2), yt = yOf(d.p3);
+    return Math.min(segD(L,y0,R,y0), segD(L,ys,R,ys), segD(L,yt,R,yt), segD(R,Math.min(ys,yt),R,Math.max(ys,yt)), segD(L,Math.min(ys,yt),L,Math.max(ys,yt))); }
   if (d.type === "box"){ const L = Math.min(x0,x1), R = Math.max(x0,x1), T = Math.min(y0,y1), B = Math.max(y0,y1);
     return Math.min(segD(L,T,R,T), segD(L,B,R,B), segD(L,T,L,B), segD(R,T,R,B)); }
   if (d.type === "fib"){ let m = segD(x0,y0,x1,y1); for (const lv of FIB){ const yy = yOf(d.p2 + (d.p1 - d.p2) * lv); m = Math.min(m, segD(Math.min(x0,x1), yy, Math.max(x0,x1) + 60, yy)); } return m; }
   return 1e9;
+}
+// draggable points of a drawing: [x, y, what it moves]
+function handlesOf(d){
+  const x0 = xOf(d.t1), y0 = yOf(d.p1), x1 = d.t2 != null ? xOf(d.t2) : null, y1 = d.p2 != null ? yOf(d.p2) : null;
+  if (d.type === "ray" || d.type === "text") return [[x0,y0,"a"]];
+  if (d.type === "bos" || d.type === "choch") return [[x0,y0,"a"],[x1,y0,"end"]];
+  if (d.type === "pos") return [[x0,y0,"a"],[x0,y1,"stop"],[x0,yOf(d.p3),"target"],[x1,y0,"end"]];
+  return [[x0,y0,"a"],[x1,y1,"b"]];
+}
+function dragTo(d, what, pt){
+  if (what === "a"){ const dt = pt.t - d.t1, dp = pt.p - d.p1; d.t1 = pt.t; d.p1 = pt.p;
+    if (d.type === "bos" || d.type === "choch"){ d.p2 = d.p1; }
+    if (d.type === "pos"){ d.t2 += dt; d.p2 += dp; d.p3 += dp; } }
+  else if (what === "b"){ d.t2 = pt.t; d.p2 = pt.p; }
+  else if (what === "end"){ d.t2 = pt.t; }
+  else if (what === "stop"){ d.p2 = pt.p; }
+  else if (what === "target"){ d.p3 = pt.p; }
+}
+function onHandleDown(e){
+  if (D.tool !== "select" || D.selected < 0 || !CH) return;
+  const list = verdictOf(S.view[S.sel]).draw || [], d = list[D.selected]; if (!d) return;
+  const rc = $("chart").getBoundingClientRect(), x = e.clientX - rc.left, y = e.clientY - rc.top;
+  const h = handlesOf(d).find(([hx,hy]) => hx != null && hy != null && Math.hypot(hx - x, hy - y) < 8); if (!h) return;
+  e.stopPropagation(); e.preventDefault();
+  D.drag = {i:D.selected, what:h[2], d:{...d}};
+  const move = ev => { const pt = pointAt(ev); if (!pt || !D.drag) return; dragTo(D.drag.d, D.drag.what, pt); D.draftSel = D.drag; dirty = true; };
+  const up = () => { window.removeEventListener("pointermove", move, true); window.removeEventListener("pointerup", up, true);
+    const g = D.drag; D.drag = null; D.draftSel = null; if (!g) return;
+    const l = (verdictOf(S.view[S.sel]).draw || []).slice(); const nd = g.d;
+    if (nd.type === "bos" || nd.type === "choch"){ const a = Math.min(nd.t1, nd.t2), b = Math.max(nd.t1, nd.t2); nd.t1 = a; nd.t2 = b; }
+    l[g.i] = nd; setVerdict({draw:l}); D.selected = g.i; dirty = true; };
+  window.addEventListener("pointermove", move, true); window.addEventListener("pointerup", up, true);
+}
+function askText(e, pt, idx){
+  const box = $("chart"), rc = box.getBoundingClientRect(), inp = document.createElement("input");
+  inp.className = "textin"; inp.placeholder = "Text, Enter to place"; inp.style.left = (e.clientX - rc.left) + "px"; inp.style.top = (e.clientY - rc.top - 12) + "px";
+  if (idx != null) inp.value = (verdictOf(S.view[S.sel]).draw || [])[idx].text || "";
+  box.appendChild(inp); setTimeout(() => inp.focus(), 0);
+  let done = false;
+  const finish = ok => { if (done) return; done = true; const v = inp.value.trim(); inp.remove();
+    if (ok && v){ if (idx != null){ const l = (verdictOf(S.view[S.sel]).draw || []).slice(); l[idx] = {...l[idx], text:v}; setVerdict({draw:l}); dirty = true; }
+      else commit({type:"text", t1:pt.t, p1:pt.p, text:v}); }
+    else setTool("select"); };
+  inp.addEventListener("keydown", ev => { ev.stopPropagation(); if (ev.key === "Enter") finish(true); else if (ev.key === "Escape") finish(false); });
+  inp.addEventListener("blur", () => finish(true));
 }
 function deleteSelected(){ const list = (verdictOf(S.view[S.sel]).draw || []).slice(); if (D.selected < 0 || D.selected >= list.length) return false;
   list.splice(D.selected, 1); setVerdict({draw:list}); D.selected = -1; renderList(); dirty = true; return true; }
@@ -982,6 +1050,7 @@ document.addEventListener("keydown", e => {
   else if (e.key === "Escape"){ if (D.tool !== "select" || D.draft) setTool("select"); else { D.selected = -1; dirty = true; } }
   else if ((e.key === "Delete" || e.key === "Backspace") && D.selected >= 0){ e.preventDefault(); deleteSelected(); }
   else if (k === "v") setTool("select"); else if (k === "l") setTool("line"); else if (k === "h") setTool("ray"); else if (k === "b") setTool("box"); else if (k === "f") setTool("fib");
+  else if (k === "g") setTool("bos"); else if (k === "c") setTool("choch"); else if (k === "p") setTool("pos"); else if (k === "x") setTool("text");
   else { const i = ["q","w","e","r","y"].indexOf(k); const tfs = availableTFs(); if (i >= 0 && tfs[i]){ S.tf = tfs[i]; store.set("btr:tf", S.tf); drawChart(S.view[S.sel]); } }
 });
 const retheme = () => { themeChart(); if (S.tab === "stats" && cur()) renderStats(); };
