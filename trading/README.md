@@ -85,4 +85,9 @@ Keys: J/K or ↓/↑ move, T take, S skip, U clear, N next not reviewed,
 1–9 reasons, / note, Q/W/E/R/Y switch M1/M5/M15/H1/H4.
 Drawing: V pan/select, L line, H ray, G BOS, C CHoCH, B box, P entry box, F fib,
 X text. Drag a selected drawing's handles to extend or move it, double-click a
-text to edit it, Delete removes the selected drawing, Esc cancels. Drawings go into the export as a `drawings` JSON column.
+text to edit it, Delete removes the selected drawing, Esc cancels.
+"Use my entry box" (M, on by default): on a setup where you drew an entry box,
+your entry, stop and target replace the code's and the fill and exit are re-run
+on M1 (limit valid until the box's right edge, stop first when a candle hits
+both, no costs). Stats and export follow; the export's `setup` column says
+`mine` or `code`. Drawings go into the export as a `drawings` JSON column.

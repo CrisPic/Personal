@@ -194,7 +194,7 @@ code{font-family:var(--mono);font-size:12px;background:var(--sunk);padding:1px 4
             <button id="nextun" title="Next not reviewed (N)">Next unreviewed</button>
           </div>
         </div>
-        <div class="chartbar2"><div class="poibar" id="poibar"></div><span class="help">Your drawings save with this setup. Click one to select it, drag its handles to extend or move it, Delete removes it, double-click a text to edit. Esc cancels a tool.</span></div>
+        <div class="chartbar2"><div class="poibar" id="poibar"></div><label class="help" style="display:flex;gap:6px;align-items:center" title="When you draw an entry box (P) on a setup, your entry, stop and target replace mine, and the result is re-run on the candles. Stats and export follow."><input type="checkbox" id="usemine"> Use my entry box instead of the code's (M)</label><span class="help">Your drawings save with this setup. Click one to select it, drag its handles to extend or move it, Delete removes it, double-click a text to edit. Esc cancels a tool.</span></div>
         <div id="chart"></div>
         <div class="legend">
           <span><i style="border-color:var(--accent)"></i>Entry</span>
@@ -397,6 +397,7 @@ function addSet(set){
   if (existing >= 0) S.sets[existing] = set; else S.sets.push(set);
   S.cur = existing >= 0 ? existing : S.sets.length - 1; S.sel = 0;
   store.set("btr:last", set.name);
+  set.trades.forEach(t => applyMine(t, set));
   refreshDatasets(); applyFilters(); render();
 }
 function fromBundle(b, fallbackName){
@@ -488,7 +489,8 @@ function renderDetail(){
     `<span class="pill ${t.status==="win"?"take":t.status==="loss"?"skip":"none"}">${statusText[t.status]} ${fR(t.R)}R</span>`;
   $("thead").innerHTML = `<span class="big">#${t.n} · ${fmtDT(t.placed, true)}</span>
     <span class="big ${t.dir>0?"up":"dn"}">${t.dir>0?"LONG":"SHORT"}</span>${res}
-    ${v.v ? `<span class="pill ${v.v}">You: ${v.v}</span>` : `<span class="pill none">Not reviewed</span>`}`;
+    ${v.v ? `<span class="pill ${v.v}">You: ${v.v}</span>` : `<span class="pill none">Not reviewed</span>`}
+    ${t.mine ? `<span class="pill take" title="Entry, stop, target and result come from your entry box">Your entry box</span>` : ""}`;
   const f = [];
   f.push(`Entry <b>${fp(t.entry)}</b>`, `Stop <b>${fp(t.stop)}</b>`);
   if (Number.isFinite(t.target)) f.push(`Target <b>${fp(t.target)}</b>`);
@@ -518,7 +520,7 @@ let chart = null, series = null, axisLines = [], CH = null;   // CH: what the ov
 const TF_RANK = {M1:0,M5:1,M15:2,H1:3,H4:4};
 const TOOLS = {select:"V", line:"L", ray:"H", bos:"G", choch:"C", box:"B", pos:"P", fib:"F", text:"X"};
 const FIB = [1, 0.786, 0.705, 0.618, 0.5, 0, -0.28, -0.5];
-const D = { tool:"select", draft:null, selected:-1, magnet: store.get("btr:magnet", true), poi: store.get("btr:poi", {M15:true,H1:true,H4:true}) };
+const D = { useMine: store.get("btr:usemine", true), tool:"select", draft:null, selected:-1, magnet: store.get("btr:magnet", true), poi: store.get("btr:poi", {M15:true,H1:true,H4:true}) };
 function css(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
 function alpha(c, a){ // works for #rrggbb tokens
   if (/^#[0-9a-f]{6}$/i.test(c)) return c + Math.round(a*255).toString(16).padStart(2,"0");
@@ -550,7 +552,7 @@ function winFor(tf){ const w = cur().windows; return (w && w[tf]) || ({M1:[3*360
 function tradeEnd(t){ return Number.isFinite(t.exitT) ? t.exitT : t.placed + 2*3600e3; }
 function sliceFor(t, tf){
   const arr = cur().candles[tf]; if (!arr || !arr.length) return [];
-  const w = winFor(tf), p = t.placed/1000, end = tradeEnd(t)/1000;
+  const c = t._code || t, w = winFor(tf), p = Math.min(t.placed, c.placed)/1000, end = Math.max(tradeEnd(t), tradeEnd(c))/1000;
   const a = lowerBound(arr, p - w[0]), b = lowerBound(arr, end + w[1] + 1);
   return arr.slice(a, b);
 }
@@ -576,9 +578,11 @@ function drawChart(t){
   const bars = t ? sliceFor(t, S.tf) : [];
   if (!t || !bars.length || !window.LightweightCharts){ if (chart){ chart.remove(); chart = null; series = null; CH = null; } $("chart").innerHTML = t ? schematic(t) : ""; return; }
   ensureChart();
-  if (CH && CH.t === t && CH.tf === S.tf && CH.n === bars.length){ dirty = true; return; } // same chart: keep zoom
-  const data = bars.map(b => { const tt = b[0] + romeOffsetSec(b[0]); return {time:tt, open:b[1], high:b[2], low:b[3], close:b[4]}; });
-  series.setData(data);
+  const same = CH && CH.t === t && CH.tf === S.tf && CH.n === bars.length; // same chart: keep zoom
+  const sig = [t.mine, t.placed, t.entry, t.stop, t.target, t.entryT, t.exitT].join("|");
+  if (same && CH.sig === sig){ dirty = true; return; }
+  const data = same ? CH.data : bars.map(b => { const tt = b[0] + romeOffsetSec(b[0]); return {time:tt, open:b[1], high:b[2], low:b[3], close:b[4]}; });
+  if (!same) series.setData(data);
   axisLines.forEach(l => series.removePriceLine(l)); axisLines = [];
   const A = (price, color, title) => { if (Number.isFinite(price)) axisLines.push(series.createPriceLine({price, color, lineVisible:false, axisLabelVisible:true, title})); };
   A(t.entry, css("--accent"), "entry"); A(t.stop, css("--dn"), "stop"); A(t.target, css("--up"), "target");
@@ -594,8 +598,9 @@ function drawChart(t){
   ev(t.entryT, "fill", css("--accent"), "circle", t.dir > 0 ? "belowBar" : "aboveBar");
   ev(t.exitT, t.status === "win" ? "target" : t.status === "loss" ? "stop" : "exit", t.status === "win" ? css("--up") : css("--dn"), "circle", t.dir > 0 ? "aboveBar" : "belowBar");
   mk.sort((a,b) => a.time - b.time); series.setMarkers(mk);
-  CH = { t, tf:S.tf, n:bars.length, bars, times: data.map(d => d.time), data };
-  D.draft = null; D.selected = -1; dirty = true;
+  CH = { t, tf:S.tf, n:bars.length, bars, times: data.map(d => d.time), data, sig };
+  dirty = true; if (same) return;
+  D.draft = null; D.selected = -1;
   // focus: from a little before the CoC leg / order to a little after the exit
   const startMs = Math.min(t.placed, ts(r.origin_time) || Infinity, ts(r.touch_time) || Infinity);
   const padS = {M1:45*60, M5:4*3600, M15:24*3600, H1:5*86400, H4:20*86400}[S.tf];
@@ -844,12 +849,50 @@ function schematic(t){
     <p class="help">No candles in this file. For charts, build the run with <code>python -m tradekit.review_bundle &lt;trades.csv&gt;</code> and open the HTML it writes.</p></div>`;
 }
 
+/* ---------- "use my entry box": your trade replaces the code's ---------- */
+const TRADE_FIELDS = ["placed","dir","entry","stop","target","exit","entryT","exitT","R","status","risk","rr"];
+function myPos(t, set){ const v = (set || cur()).verdicts[t.key]; const l = (v && v.draw || []).filter(d => d.type === "pos"); return l.length ? l[l.length - 1] : null; }
+function applyMine(t, set){
+  set = set || cur(); if (!set) return;
+  if (!t._code){ t._code = {}; for (const k of TRADE_FIELDS) t._code[k] = t[k]; }
+  Object.assign(t, t._code); t.mine = false;
+  const d = D.useMine ? myPos(t, set) : null; if (!d) return;
+  Object.assign(t, simPos(d, set)); t.mine = true;
+}
+// fill and exit of your entry box on the finest candles: limit order from the box start, valid until its right edge;
+// a candle that touches both stop and target counts as the stop (same as the backtester, no costs)
+function simPos(d, set){
+  const dir = d.p2 < d.p1 ? 1 : -1, entry = d.p1, stop = d.p2, target = d.p3, risk = Math.abs(entry - stop);
+  const out = {placed:d.t1*1000, dir, entry, stop, target, risk, rr: risk ? Math.abs(target - entry) / risk : NaN,
+    exit:NaN, entryT:NaN, exitT:NaN, R:NaN, status:"nofill"};
+  const bars = set.candles.M1 && set.candles.M1.length ? set.candles.M1 : (set.candles.M5 || []);
+  if (!bars.length || !risk){ out.status = "unknown"; return out; }
+  let i = lowerBound(bars, d.t1), filled = false;
+  for (; i < bars.length; i++){
+    const [tt, , h, l, c] = bars[i];
+    if (!filled){
+      if (tt > d.t2) return out; // never filled inside the box
+      if (dir > 0 ? l <= entry : h >= entry){ filled = true; out.entryT = tt*1000;
+        if (dir > 0 ? l <= stop : h >= stop){ Object.assign(out, {exit:stop, exitT:tt*1000, R:-1, status:"loss"}); return out; }
+        continue; }
+      continue;
+    }
+    if (dir > 0 ? l <= stop : h >= stop){ Object.assign(out, {exit:stop, exitT:tt*1000, R:-1, status:"loss"}); return out; }
+    if (dir > 0 ? h >= target : l <= target){ Object.assign(out, {exit:target, exitT:tt*1000, R:out.rr, status:"win"}); return out; }
+    if (i + 1 < bars.length && bars[i+1][0] - tt > 6*3600){ Object.assign(out, {exit:c, exitT:tt*1000, R:dir*(c-entry)/risk, status:"open"}); return out; } // end of loaded candles
+  }
+  if (filled){ const b = bars[bars.length-1]; Object.assign(out, {exit:b[4], exitT:b[0]*1000, R:dir*(b[4]-entry)/risk, status:"open"}); }
+  return out;
+}
+function setUseMine(on){ D.useMine = on; store.set("btr:usemine", on); $("usemine").checked = on; const s = cur(); if (s) s.trades.forEach(t => applyMine(t, s)); applyFilters(); render(); }
+
 /* ---------- verdicts ---------- */
 function setVerdict(patch){
   const t = S.view[S.sel]; if (!t) return;
   const s = cur(); const v = Object.assign({v:"", tags:[], note:""}, s.verdicts[t.key], patch);
   if (!v.v && !v.tags.length && !v.note && !(v.draw && v.draw.length)) delete s.verdicts[t.key]; else { v.at = new Date().toISOString(); s.verdicts[t.key] = v; }
   store.set(s.key, s.verdicts);
+  if (patch.draw){ const was = [t.mine, t.R, t.status].join(); applyMine(t); if ([t.mine, t.R, t.status].join() !== was || t.mine) renderDetail(); }
 }
 function verdictKey(v){
   const t = S.view[S.sel]; if (!t) return;
@@ -866,10 +909,10 @@ function toggleTag(tag){
 
 /* ---------- export ---------- */
 function exportCSV(){
-  const s = cur(); const out = [["id","placed","direction","entry","stop","label","note","tags","outcome","R","drawings"]];
+  const s = cur(); const out = [["id","placed","direction","entry","stop","label","note","tags","outcome","R","drawings","setup","target"]];
   let n = 0;
   for (const t of s.trades){ const v = s.verdicts[t.key]; if (!v || (!v.v && !(v.draw && v.draw.length))) continue; n++;
-    out.push([t.id, new Date(t.placed).toISOString().replace(".000Z","+00:00"), t.dir, t.entry, t.stop, v.v, v.note||"", (v.tags||[]).join("|"), statusText[t.status], Number.isFinite(t.R)?t.R.toFixed(2):"", v.draw && v.draw.length ? JSON.stringify(v.draw.map(d => ({...d, t1:isoS(d.t1), t2:d.t2!=null?isoS(d.t2):undefined}))) : ""]); }
+    out.push([t.id, new Date(t.placed).toISOString().replace(".000Z","+00:00"), t.dir, t.entry, t.stop, v.v, v.note||"", (v.tags||[]).join("|"), statusText[t.status], Number.isFinite(t.R)?t.R.toFixed(2):"", v.draw && v.draw.length ? JSON.stringify(v.draw.map(d => ({...d, t1:isoS(d.t1), t2:d.t2!=null?isoS(d.t2):undefined}))) : "", t.mine ? "mine" : "code", Number.isFinite(t.target) ? t.target : ""]); }
   return {n, text: out.map(r => r.map(csvCell).join(",")).join("\n") + "\n"};
 }
 const isoS = s => new Date(s*1000).toISOString().slice(0,19) + "Z";
@@ -1020,6 +1063,7 @@ $("groupby").addEventListener("change", e => { S.groupby = e.target.value; rende
 $("risk").addEventListener("input", () => renderStats());
 $("dataset").addEventListener("change", e => { S.cur = +e.target.value; S.sel = 0; store.set("btr:last", cur().name); refreshDatasets(); applyFilters(); render(); });
 $("autonext").checked = store.get("btr:autonext", false);
+$("usemine").checked = D.useMine; $("usemine").addEventListener("change", e => setUseMine(e.target.checked));
 $("autonext").addEventListener("change", e => store.set("btr:autonext", e.target.checked));
 $("btn-load").onclick = () => $("file").click();
 $("file").addEventListener("change", e => { loadFiles([...e.target.files]); e.target.value = ""; });
@@ -1050,7 +1094,7 @@ document.addEventListener("keydown", e => {
   else if (e.key === "Escape"){ if (D.tool !== "select" || D.draft) setTool("select"); else { D.selected = -1; dirty = true; } }
   else if ((e.key === "Delete" || e.key === "Backspace") && D.selected >= 0){ e.preventDefault(); deleteSelected(); }
   else if (k === "v") setTool("select"); else if (k === "l") setTool("line"); else if (k === "h") setTool("ray"); else if (k === "b") setTool("box"); else if (k === "f") setTool("fib");
-  else if (k === "g") setTool("bos"); else if (k === "c") setTool("choch"); else if (k === "p") setTool("pos"); else if (k === "x") setTool("text");
+  else if (k === "g") setTool("bos"); else if (k === "c") setTool("choch"); else if (k === "p") setTool("pos"); else if (k === "x") setTool("text"); else if (k === "m") setUseMine(!D.useMine);
   else { const i = ["q","w","e","r","y"].indexOf(k); const tfs = availableTFs(); if (i >= 0 && tfs[i]){ S.tf = tfs[i]; store.set("btr:tf", S.tf); drawChart(S.view[S.sel]); } }
 });
 const retheme = () => { themeChart(); if (S.tab === "stats" && cur()) renderStats(); };
