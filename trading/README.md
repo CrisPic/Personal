@@ -59,8 +59,11 @@ lose slightly after costs, as they should: a positive result there would mean lo
 
 ## Review app
 
-One page to check a backtest by eye: every trade on M1 / M5 / M15 / H1 candles
-with entry, stop, target, zone and the CoC / order / fill / exit markers;
+One page to check a backtest by eye: every trade on M1 / M5 / M15 / H1 / H4 candles
+(about 18 h of M1 up to 4 months of H4 around each trade) with the position box
+(order to exit), the setup POI and entry OB, the nearest live M15 / H1 / H4 order
+blocks found by `structure.py`, and the CoC / order / fill / exit markers; your own
+drawings (trend line, horizontal ray, box, fib with 0.618 / 0.705 / −0.5), saved per trade;
 Take or Skip with reasons and a note; and the stats (win rate, R, profit factor,
 equity curve with "only my Takes", drawdown, by session / weekday / month, and an
 FTMO check at your risk per trade). Times are Italian.
@@ -79,4 +82,6 @@ labels gives the usual labels CSV (plus `tags, outcome, R`) for `tradekit.labels
 Dropping a labels CSV on a loaded run merges it (same direction, within 15 min).
 
 Keys: J/K or ↓/↑ move, T take, S skip, U clear, N next not reviewed,
-1–9 reasons, / note, Q/W/E/R switch M1/M5/M15/H1.
+1–9 reasons, / note, Q/W/E/R/Y switch M1/M5/M15/H1/H4.
+Drawing: V pan/select, L line, H ray, B box, F fib, Delete removes the selected
+drawing, Esc cancels. Drawings go into the export as a `drawings` JSON column.
