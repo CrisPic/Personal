@@ -71,3 +71,27 @@ python -m tradekit.labels labels/*.csv --preset phantom --set ltf=M1
 python -m tradekit.phantom_grid labels/*.csv --start 2024-01 --end 2025-10 --out results/phantom_grid.csv
 python -m tradekit.backtest A US30 --preset phantom
 ```
+
+## Review app
+
+One page to check a backtest by eye: every trade on M1 / M5 / M15 / H1 candles
+with entry, stop, target, zone and the CoC / order / fill / exit markers;
+Take or Skip with reasons and a note; and the stats (win rate, R, profit factor,
+equity curve with "only my Takes", drawdown, by session / weekday / month, and an
+FTMO check at your risk per trade). Times are Italian.
+
+```bash
+python -m tradekit.review_bundle results/A_phantom_m5_US30_trades.csv
+python -m tradekit.review_bundle review/x_outcomes.csv --instrument US30 --labels labels/US30_week.csv
+open results/A_phantom_m5_US30_trades.review.html
+```
+
+It writes one HTML file next to the CSV with the candles inside (2 MB for 62
+trades). Input is any CSV with `placed, direction, entry, stop`: backtest trades,
+review-page outcomes, or a labels file. Without market data it still works and
+shows the levels instead of candles. Verdicts are kept in the browser; Export
+labels gives the usual labels CSV (plus `tags, outcome, R`) for `tradekit.labels`.
+Dropping a labels CSV on a loaded run merges it (same direction, within 15 min).
+
+Keys: J/K or ↓/↑ move, T take, S skip, U clear, N next not reviewed,
+1–9 reasons, / note, Q/W/E/R switch M1/M5/M15/H1.
