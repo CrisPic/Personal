@@ -194,7 +194,7 @@ code{font-family:var(--mono);font-size:12px;background:var(--sunk);padding:1px 4
             <button id="nextun" title="Next not reviewed (N)">Next unreviewed</button>
           </div>
         </div>
-        <div class="chartbar2"><div class="poibar" id="poibar"></div><label class="help" style="display:flex;gap:6px;align-items:center" title="When you draw an entry box (P) on a setup, your entry, stop and target replace mine, and the result is re-run on the candles. Stats and export follow."><input type="checkbox" id="usemine"> Use my entry box instead of the code's (M)</label><span class="help">Your drawings save with this setup. Click one to select it, drag its handles to extend or move it, Delete removes it, double-click a text to edit. Esc cancels a tool.</span></div>
+        <div class="chartbar2"><div class="poibar" id="poibar"></div><label class="help" style="display:flex;gap:6px;align-items:center" title="For this setup only: your entry box (P) replaces the code's entry, stop and target, and the result is re-run on the candles. Turns on by itself when you draw an entry box. Stats and export follow."><input type="checkbox" id="usemine"> This setup: use my entry box (M)</label><span class="help">Your drawings save with this setup. Click one to select it, drag its handles to extend or move it, Delete removes it, double-click a text to edit. Esc cancels a tool.</span></div>
         <div id="chart"></div>
         <div class="legend">
           <span><i style="border-color:var(--accent)"></i>Entry</span>
@@ -508,7 +508,7 @@ function renderDetail(){
   $("tags").innerHTML = S.tags.map((g,i) => `<button class="tag" data-tag="${esc(g)}" aria-pressed="${(v.tags||[]).includes(g)}">${i<9?`<span class="kbd">${i+1}</span> `:""}${esc(g)}</button>`).join("");
   if (document.activeElement !== $("note")) $("note").value = v.note || "";
   $("kv").innerHTML = Object.entries(t.raw).filter(([,x]) => x !== "" && x != null).map(([k,x]) => `<div><span class="mut">${esc(k)}</span><span title="${esc(x)}">${esc(fmtCell(k,x))}</span></div>`).join("");
-  drawChart(t);
+  syncUseMine(t); drawChart(t);
 }
 function fmtCell(k, x){ if (/time|placed/.test(k) && Number.isFinite(ts(x))) return fmtDT(ts(x), true); const n = num(x); if (Number.isFinite(n) && String(x).length > 9) return n.toFixed(cur().decimals); return x; }
 function dur(ms){ const m = Math.round(ms/60000); return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m/60)} h ${m%60} min` : `${(m/1440).toFixed(1)} days`; }
@@ -520,7 +520,7 @@ let chart = null, series = null, axisLines = [], CH = null;   // CH: what the ov
 const TF_RANK = {M1:0,M5:1,M15:2,H1:3,H4:4};
 const TOOLS = {select:"V", line:"L", ray:"H", bos:"G", choch:"C", box:"B", pos:"P", fib:"F", text:"X"};
 const FIB = [1, 0.786, 0.705, 0.618, 0.5, 0, -0.28, -0.5];
-const D = { useMine: store.get("btr:usemine", true), tool:"select", draft:null, selected:-1, magnet: store.get("btr:magnet", true), poi: store.get("btr:poi", {M15:true,H1:true,H4:true}) };
+const D = { tool:"select", draft:null, selected:-1, magnet: store.get("btr:magnet", true), poi: store.get("btr:poi", {M15:true,H1:true,H4:true}) };
 function css(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
 function alpha(c, a){ // works for #rrggbb tokens
   if (/^#[0-9a-f]{6}$/i.test(c)) return c + Math.round(a*255).toString(16).padStart(2,"0");
@@ -856,7 +856,7 @@ function applyMine(t, set){
   set = set || cur(); if (!set) return;
   if (!t._code){ t._code = {}; for (const k of TRADE_FIELDS) t._code[k] = t[k]; }
   Object.assign(t, t._code); t.mine = false;
-  const d = D.useMine ? myPos(t, set) : null; if (!d) return;
+  const v = set.verdicts[t.key] || {}, d = myPos(t, set); if (!d || v.mine === false) return;
   Object.assign(t, simPos(d, set)); t.mine = true;
 }
 // fill and exit of your entry box on the finest candles: limit order from the box start, valid until its right edge;
@@ -884,13 +884,15 @@ function simPos(d, set){
   if (filled){ const b = bars[bars.length-1]; Object.assign(out, {exit:b[4], exitT:b[0]*1000, R:dir*(b[4]-entry)/risk, status:"open"}); }
   return out;
 }
-function setUseMine(on){ D.useMine = on; store.set("btr:usemine", on); $("usemine").checked = on; const s = cur(); if (s) s.trades.forEach(t => applyMine(t, s)); applyFilters(); render(); }
+function setUseMine(on){ const t = S.view[S.sel]; if (!t || !myPos(t)) return; setVerdict({mine:on}); applyMine(t); applyFilters(); render(); }
+function syncUseMine(t){ const cb = $("usemine"), has = !!(t && myPos(t)); cb.disabled = !has; cb.checked = has && verdictOf(t).mine !== false;
+  cb.parentElement.style.opacity = has ? 1 : .5; cb.parentElement.title = has ? "For this setup only: your entry box replaces the code's entry, stop and target, and the result is re-run on the candles." : "Draw an entry box (P) on this setup to use it instead of the code's."; }
 
 /* ---------- verdicts ---------- */
 function setVerdict(patch){
   const t = S.view[S.sel]; if (!t) return;
   const s = cur(); const v = Object.assign({v:"", tags:[], note:""}, s.verdicts[t.key], patch);
-  if (!v.v && !v.tags.length && !v.note && !(v.draw && v.draw.length)) delete s.verdicts[t.key]; else { v.at = new Date().toISOString(); s.verdicts[t.key] = v; }
+  if (!v.v && !v.tags.length && !v.note && !(v.draw && v.draw.length) && v.mine == null) delete s.verdicts[t.key]; else { v.at = new Date().toISOString(); s.verdicts[t.key] = v; }
   store.set(s.key, s.verdicts);
   if (patch.draw){ const was = [t.mine, t.R, t.status].join(); applyMine(t); if ([t.mine, t.R, t.status].join() !== was || t.mine) renderDetail(); }
 }
@@ -1063,7 +1065,7 @@ $("groupby").addEventListener("change", e => { S.groupby = e.target.value; rende
 $("risk").addEventListener("input", () => renderStats());
 $("dataset").addEventListener("change", e => { S.cur = +e.target.value; S.sel = 0; store.set("btr:last", cur().name); refreshDatasets(); applyFilters(); render(); });
 $("autonext").checked = store.get("btr:autonext", false);
-$("usemine").checked = D.useMine; $("usemine").addEventListener("change", e => setUseMine(e.target.checked));
+$("usemine").addEventListener("change", e => setUseMine(e.target.checked));
 $("autonext").addEventListener("change", e => store.set("btr:autonext", e.target.checked));
 $("btn-load").onclick = () => $("file").click();
 $("file").addEventListener("change", e => { loadFiles([...e.target.files]); e.target.value = ""; });
@@ -1094,7 +1096,7 @@ document.addEventListener("keydown", e => {
   else if (e.key === "Escape"){ if (D.tool !== "select" || D.draft) setTool("select"); else { D.selected = -1; dirty = true; } }
   else if ((e.key === "Delete" || e.key === "Backspace") && D.selected >= 0){ e.preventDefault(); deleteSelected(); }
   else if (k === "v") setTool("select"); else if (k === "l") setTool("line"); else if (k === "h") setTool("ray"); else if (k === "b") setTool("box"); else if (k === "f") setTool("fib");
-  else if (k === "g") setTool("bos"); else if (k === "c") setTool("choch"); else if (k === "p") setTool("pos"); else if (k === "x") setTool("text"); else if (k === "m") setUseMine(!D.useMine);
+  else if (k === "g") setTool("bos"); else if (k === "c") setTool("choch"); else if (k === "p") setTool("pos"); else if (k === "x") setTool("text"); else if (k === "m"){ const t = S.view[S.sel]; if (t) setUseMine(!t.mine); }
   else { const i = ["q","w","e","r","y"].indexOf(k); const tfs = availableTFs(); if (i >= 0 && tfs[i]){ S.tf = tfs[i]; store.set("btr:tf", S.tf); drawChart(S.view[S.sel]); } }
 });
 const retheme = () => { themeChart(); if (S.tab === "stats" && cur()) renderStats(); };
