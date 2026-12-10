@@ -76,9 +76,13 @@ def test_order_blocks_are_boxes_with_a_life():
     win = [(h1.index[0], h1.index[-1])]
     obs = rb.order_blocks(h1, "H1", win, 2)
     assert obs, "a random walk should leave some order blocks"
-    for tf, start, known, end, lo, hi, d, kind in obs:
+    for tf, start, known, end, lo, hi, d, kind, touch in obs:
         assert tf == "H1" and lo <= hi and d in (1, -1) and kind in ("BOS", "CHoCH")
         assert start < known and (end is None or end >= known)
+        if touch is not None:  # first return into the zone, never after it was spent
+            assert touch > start and (end is None or touch <= end)
+            b = h1.loc[pd.Timestamp(touch, unit="s", tz="UTC")]
+            assert (b.low <= hi) if d == 1 else (b.high >= lo)
         if end is not None:  # spent by a close through the far side
             c = h1.loc[pd.Timestamp(end, unit="s", tz="UTC"), "close"]
             assert (c < lo) if d == 1 else (c > hi)

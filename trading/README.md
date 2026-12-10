@@ -27,6 +27,7 @@ cd trading
 pip install -r requirements.txt
 python -m tradekit.data.cli download all --start 2023-01 --end 2025-10
 python -m tradekit.data.cli check all
+python -m tradekit.data.cli ticks US30 --start 2026-11-02 --end 2026-11-27   # tick data (Dukascopy, ~1 file per hour), only for the days you test
 python -m tradekit.data.cli show EURUSD H4 --start 2024-03-04 --end 2024-03-09
 python -m pytest
 ```
@@ -63,7 +64,7 @@ One page to check a backtest by eye: every trade on M1 / M5 / M15 / H1 / H4 cand
 (about 18 h of M1 up to 4 months of H4 around each trade) with the position box
 (order to exit), the setup POI and entry OB, the nearest live M15 / H1 / H4 order
 blocks found by `structure.py`, and the CoC / order / fill / exit markers; your own
-drawings (trend line, horizontal ray, box, fib with 0.618 / 0.705 / −0.5), saved per trade;
+drawings (trend line, horizontal ray, BOS / CHoCH lines, box, entry box with RR, fib with 0.618 / 0.705 / −0.5, text), saved per trade;
 Take or Skip with reasons and a note; and the stats (win rate, R, profit factor,
 equity curve with "only my Takes", drawdown, by session / weekday / month, and an
 FTMO check at your risk per trade). Times are Italian.
@@ -82,6 +83,12 @@ labels gives the usual labels CSV (plus `tags, outcome, R`) for `tradekit.labels
 Dropping a labels CSV on a loaded run merges it (same direction, within 15 min).
 
 Keys: J/K or ↓/↑ move, T take, S skip, U clear, N next not reviewed,
-1–9 reasons, / note, Q/W/E/R/Y switch M1/M5/M15/H1/H4.
-Drawing: V pan/select, L line, H ray, B box, F fib, Delete removes the selected
-drawing, Esc cancels. Drawings go into the export as a `drawings` JSON column.
+1–9 reasons, / note, Q/A/D/W/E/R/Y switch M1/M2/M3/M5/M15/H1/H4.
+Drawing: V pan/select, L line, H ray, G BOS, C CHoCH, B box, P entry box, F fib,
+X text. Drag a selected drawing's handles to extend or move it, double-click a
+text to edit it, Delete removes the selected drawing, Esc cancels.
+"This setup: use my entry box" (M), per setup, turns on by itself when you draw
+an entry box on it: your entry, stop and target replace the code's and the fill and exit are re-run
+on M1: levels trigger when the chart (bid) price touches them, the spread
+(editable) is paid at the broker price, stop first when a candle hits both. Stats and export follow; the export's `setup` column says
+`mine` or `code`. Drawings go into the export as a `drawings` JSON column.
