@@ -61,7 +61,7 @@ class POIFlowParams:
     counter_trend: bool = True
     origin_tol: float = 0.15  # the CHoCH leg must start in the refined zone, +/- this fraction of its height
     tp_full_leg: bool = True  # -0.5 of the whole leg: its extreme up to the fill, not just up to the CHoCH candle
-    spread_adjust: bool = True  # the chart is bid: shorts' stop + spread, longs' entry + spread
+    spread_adjust: bool = True  # levels trigger on the chart (bid) price: longs' entry + spread, shorts' stop and target + spread
     spread_pts: float | None = None  # spread used for the adjustment; None = the data's spread at the order
 
 
@@ -250,6 +250,8 @@ def generate(m1: pd.DataFrame, inst: Instrument, p: POIFlowParams = POIFlowParam
             t_ = ext + d * p.tp_ext * abs(ext - choch.origin_price)
             if cap is not None:
                 t_ = min(t_, cap) if d == 1 else max(t_, cap)
+            if p.spread_adjust and d == -1:  # a short is bought back at the ask: close when the bid reaches the level
+                t_ += spread
             return t_
 
         target = tgt(ext_from)

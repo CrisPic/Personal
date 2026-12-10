@@ -88,6 +88,6 @@ X text. Drag a selected drawing's handles to extend or move it, double-click a
 text to edit it, Delete removes the selected drawing, Esc cancels.
 "This setup: use my entry box" (M), per setup, turns on by itself when you draw
 an entry box on it: your entry, stop and target replace the code's and the fill and exit are re-run
-on M1 (limit valid until the box's right edge, stop first when a candle hits
-both, no costs). Stats and export follow; the export's `setup` column says
+on M1: levels trigger when the chart (bid) price touches them, the spread
+(editable) is paid at the broker price, stop first when a candle hits both. Stats and export follow; the export's `setup` column says
 `mine` or `code`. Drawings go into the export as a `drawings` JSON column.

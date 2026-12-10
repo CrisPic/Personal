@@ -194,7 +194,7 @@ code{font-family:var(--mono);font-size:12px;background:var(--sunk);padding:1px 4
             <button id="nextun" title="Next not reviewed (N)">Next unreviewed</button>
           </div>
         </div>
-        <div class="chartbar2"><div class="poibar" id="poibar"></div><label class="help" style="display:flex;gap:6px;align-items:center" title="For this setup only: your entry box (P) replaces the code's entry, stop and target, and the result is re-run on the candles. Turns on by itself when you draw an entry box. Stats and export follow."><input type="checkbox" id="usemine"> This setup: use my entry box (M)</label><label class="help" style="display:flex;gap:6px;align-items:center" title="Spread used when your entry boxes are simulated. The chart shows bid prices: a buy fills when the ask (bid + spread) reaches your entry, a short is stopped when the ask reaches your stop. Starts at the median spread of the data.">Spread <input type="number" id="spread" step="0.1" min="0" style="width:64px"></label><span class="help">Your drawings save with this setup. Click one to select it, drag its handles to extend or move it, Delete removes it, double-click a text to edit. Esc cancels a tool.</span></div>
+        <div class="chartbar2"><div class="poibar" id="poibar"></div><label class="help" style="display:flex;gap:6px;align-items:center" title="For this setup only: your entry box (P) replaces the code's entry, stop and target, and the result is re-run on the candles. Turns on by itself when you draw an entry box. Stats and export follow."><input type="checkbox" id="usemine"> This setup: use my entry box (M)</label><label class="help" style="display:flex;gap:6px;align-items:center" title="Spread paid on your entry boxes. Your levels trigger when the chart (bid) touches them, as in your analysis; a buy then fills at entry + spread and a short closes at stop or target + spread, so the spread only lowers the R. Starts at the median spread of the data.">Spread <input type="number" id="spread" step="0.1" min="0" style="width:64px"></label><span class="help">Your drawings save with this setup. Click one to select it, drag its handles to extend or move it, Delete removes it, double-click a text to edit. Esc cancels a tool.</span></div>
         <div id="chart"></div>
         <div class="legend">
           <span><i style="border-color:var(--accent)"></i>Entry</span>
@@ -859,29 +859,32 @@ function applyMine(t, set){
   const v = set.verdicts[t.key] || {}, d = myPos(t, set); if (!d || v.mine === false) return;
   Object.assign(t, simPos(d, set)); t.mine = true;
 }
-// fill and exit of your entry box on the finest candles: limit order from the box start, valid until its right edge;
-// a candle that touches both stop and target counts as the stop (same as the backtester, no costs)
+// your entry box, read the way you draw it: every level triggers when the chart (bid) price touches it,
+// and the spread is paid at the broker price: a buy fills at the ask (entry + spread), a short is closed
+// at the ask (stop / target + spread). Limit valid until the box's right edge; a candle that touches
+// both stop and target counts as the stop; no commission.
 function simPos(d, set){
-  const dir = d.p2 < d.p1 ? 1 : -1, entry = d.p1, stop = d.p2, target = d.p3, risk = Math.abs(entry - stop), sp = spreadOf(set);
-  const out = {placed:d.t1*1000, dir, entry, stop, target, risk, rr: risk ? Math.abs(target - entry) / risk : NaN,
-    exit:NaN, entryT:NaN, exitT:NaN, R:NaN, status:"nofill"};
+  const dir = d.p2 < d.p1 ? 1 : -1, entry = d.p1, stop = d.p2, target = d.p3, sp = spreadOf(set);
+  const fillPx = dir > 0 ? entry + sp : entry, stopPx = dir > 0 ? stop : stop + sp, tgtPx = dir > 0 ? target : target + sp;
+  const risk = (fillPx - stopPx) * dir, rr = risk > 0 ? (tgtPx - fillPx) * dir / risk : NaN;
+  const out = {placed:d.t1*1000, dir, entry, stop, target, risk, rr, exit:NaN, entryT:NaN, exitT:NaN, R:NaN, status:"nofill"};
   const bars = set.candles.M1 && set.candles.M1.length ? set.candles.M1 : (set.candles.M5 || []);
-  if (!bars.length || !risk){ out.status = "unknown"; return out; }
+  if (!bars.length || !(risk > 0)){ out.status = "unknown"; return out; }
+  const R = px => dir * (px - fillPx) / risk, lost = () => ({exit:stop, R:R(stopPx), status:"loss"});
   let i = lowerBound(bars, d.t1), filled = false;
   for (; i < bars.length; i++){
     const [tt, , h, l, c] = bars[i];
     if (!filled){
       if (tt > d.t2) return out; // never filled inside the box
-      if (dir > 0 ? l + sp <= entry : h >= entry){ filled = true; out.entryT = tt*1000;
-        if (dir > 0 ? l <= stop : h + sp >= stop){ Object.assign(out, {exit:stop, exitT:tt*1000, R:-1, status:"loss"}); return out; }
-        continue; }
+      if (dir > 0 ? l <= entry : h >= entry){ filled = true; out.entryT = tt*1000;
+        if (dir > 0 ? l <= stop : h >= stop){ Object.assign(out, lost(), {exitT:tt*1000}); return out; } }
       continue;
     }
-    if (dir > 0 ? l <= stop : h + sp >= stop){ Object.assign(out, {exit:stop, exitT:tt*1000, R:-1, status:"loss"}); return out; }
-    if (dir > 0 ? h >= target : l + sp <= target){ Object.assign(out, {exit:target, exitT:tt*1000, R:out.rr, status:"win"}); return out; }
-    if (i + 1 < bars.length && bars[i+1][0] - tt > 6*3600){ Object.assign(out, {exit:c, exitT:tt*1000, R:dir*(c-entry)/risk, status:"open"}); return out; } // end of loaded candles
+    if (dir > 0 ? l <= stop : h >= stop){ Object.assign(out, lost(), {exitT:tt*1000}); return out; }
+    if (dir > 0 ? h >= target : l <= target){ Object.assign(out, {exit:target, exitT:tt*1000, R:R(tgtPx), status:"win"}); return out; }
+    if (i + 1 < bars.length && bars[i+1][0] - tt > 6*3600){ Object.assign(out, {exit:c, exitT:tt*1000, R:R(dir > 0 ? c : c + sp), status:"open"}); return out; } // end of loaded candles
   }
-  if (filled){ const b = bars[bars.length-1]; Object.assign(out, {exit:b[4], exitT:b[0]*1000, R:dir*(b[4]-entry)/risk, status:"open"}); }
+  if (filled){ const b = bars[bars.length-1]; Object.assign(out, {exit:b[4], exitT:b[0]*1000, R:R(dir > 0 ? b[4] : b[4] + sp), status:"open"}); }
   return out;
 }
 function spreadOf(set){ set = set || cur(); const v = store.get(set.key + ":spread", null); return Number.isFinite(v) ? v : (set.spread || 0); }
