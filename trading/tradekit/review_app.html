@@ -1,3 +1,4 @@
+<meta charset="utf-8">
 <title>Backtest Review Desk</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1117,6 +1118,12 @@ async function boot(){
   // published copy: open the sample run that ships beside the page
   $("x-dl").hidden = true; // the hosted copy cannot save files; Copy works everywhere
   if (location.protocol === "file:"){ $("x-dl").hidden = false; render(); return; }
+  try{ // several runs: data/index.json = ["a.json", "b.json", ...], the last one opens first
+    const r = await fetch("data/index.json");
+    if (r.ok){ const list = await r.json(); let n = 0;
+      for (const p of list){ try{ const q = await fetch("data/" + p); if (q.ok){ addSet(fromBundle(await q.json(), p.replace(/\.json$/,""))); n++; } }catch(e){} }
+      if (n) return; }
+  }catch(e){}
   for (const [path, kind] of [["data/bundle.json","json"],["data/trades.csv","csv"]]){
     try{ const r = await fetch(path); if (!r.ok) continue; const txt = await r.text();
       if (kind === "json") addSet(fromBundle(JSON.parse(txt), "sample")); else addSet(makeSet(r.headers.get("x-name") || "US30_phantom_m5_2024-01_2025-10", parseCSV(txt)));

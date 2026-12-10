@@ -176,7 +176,8 @@ def build(trades_path: str, instrument: str | None = None, labels_path: str | No
     if m1 is None and len(t):
         lo = (t.placed.min() - WINDOWS["H4"][0] - pd.Timedelta(days=5)).strftime("%Y-%m-%d")
         end_max = t["exit_time"].max() if "exit_time" in t.columns else pd.NaT
-        hi_ts = (end_max if pd.notna(end_max) else t.placed.max()) + pd.Timedelta(days=3)
+        hi_ts = max(end_max, t.placed.max()) if pd.notna(end_max) else t.placed.max()  # unfilled orders have no exit
+        hi_ts = hi_ts + pd.Timedelta(days=3)
         try:
             m1 = load_m1(name, lo, hi_ts.strftime("%Y-%m-%d"))
         except FileNotFoundError as e:
