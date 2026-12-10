@@ -27,6 +27,7 @@ cd trading
 pip install -r requirements.txt
 python -m tradekit.data.cli download all --start 2023-01 --end 2025-10
 python -m tradekit.data.cli check all
+python -m tradekit.data.cli ticks US30 --start 2026-11-02 --end 2026-11-27   # tick data (Dukascopy, ~1 file per hour), only for the days you test
 python -m tradekit.data.cli show EURUSD H4 --start 2024-03-04 --end 2024-03-09
 python -m pytest
 ```
@@ -82,7 +83,7 @@ labels gives the usual labels CSV (plus `tags, outcome, R`) for `tradekit.labels
 Dropping a labels CSV on a loaded run merges it (same direction, within 15 min).
 
 Keys: J/K or ↓/↑ move, T take, S skip, U clear, N next not reviewed,
-1–9 reasons, / note, Q/W/E/R/Y switch M1/M5/M15/H1/H4.
+1–9 reasons, / note, Q/A/D/W/E/R/Y switch M1/M2/M3/M5/M15/H1/H4.
 Drawing: V pan/select, L line, H ray, G BOS, C CHoCH, B box, P entry box, F fib,
 X text. Drag a selected drawing's handles to extend or move it, double-click a
 text to edit it, Delete removes the selected drawing, Esc cancels.

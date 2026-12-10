@@ -284,8 +284,8 @@ code{font-family:var(--mono);font-size:12px;background:var(--sunk);padding:1px 4
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const TFS = ["M1","M5","M15","H1","H4"];
-const TF_SEC = {M1:60,M5:300,M15:900,H1:3600,H4:14400};
+const TFS = ["M1","M2","M3","M5","M15","H1","H4"];
+const TF_SEC = {M1:60,M2:120,M3:180,M5:300,M15:900,H1:3600,H4:14400};
 // candles shown around each trade (seconds before the order, after the exit), same as review_bundle.py
 const DEFAULT_TAGS = ["Good setup","CoC too liberal","No HTF POI","Middle of range","Leg too big","Too late","Chop","Entry too far","Stop too tight"];
 const WEEKDAYS = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
@@ -518,7 +518,7 @@ function dur(ms){ const m = Math.round(ms/60000); return m < 60 ? `${m} min` : m
 // Candles come from lightweight-charts; everything drawn on top (trade box, zones, order blocks,
 // your own drawings) is painted on an overlay canvas so each shape starts and ends at real times.
 let chart = null, series = null, axisLines = [], CH = null;   // CH: what the overlay needs for the current trade
-const TF_RANK = {M1:0,M5:1,M15:2,H1:3,H4:4};
+const TF_RANK = {M1:0,M2:0.3,M3:0.6,M5:1,M15:2,H1:3,H4:4};
 const TOOLS = {select:"V", line:"L", ray:"H", bos:"G", choch:"C", box:"B", pos:"P", fib:"F", text:"X"};
 const FIB = [1, 0.786, 0.705, 0.618, 0.5, 0, -0.28, -0.5];
 const D = { tool:"select", draft:null, selected:-1, magnet: store.get("btr:magnet", true), poi: store.get("btr:poi", {M15:true,H1:true,H4:true}) };
@@ -549,7 +549,7 @@ function themeChart(){
   dirty = true;
 }
 function lowerBound(arr, sec){ let lo = 0, hi = arr.length; while (lo < hi){ const m = (lo+hi) >> 1; if (arr[m][0] < sec) lo = m + 1; else hi = m; } return lo; }
-function winFor(tf){ const w = cur().windows; return (w && w[tf]) || ({M1:[3*3600,3600], M5:[12*3600,3*3600], M15:[3*86400,8*3600], H1:[10*86400,86400], H4:[120*86400,15*86400]})[tf]; }
+function winFor(tf){ const w = cur().windows; return (w && w[tf]) || ({M1:[3*3600,3600], M2:[5*3600,2*3600], M3:[7*3600,2*3600], M5:[12*3600,3*3600], M15:[3*86400,8*3600], H1:[10*86400,86400], H4:[120*86400,15*86400]})[tf]; }
 function tradeEnd(t){ return Number.isFinite(t.exitT) ? t.exitT : t.placed + 2*3600e3; }
 function sliceFor(t, tf){
   const arr = cur().candles[tf]; if (!arr || !arr.length) return [];
@@ -561,7 +561,7 @@ function availableTFs(){ return TFS.filter(tf => (cur().candles[tf]||[]).length)
 function renderTFs(){
   const tfs = availableTFs();
   if (tfs.length && !tfs.includes(S.tf)) S.tf = tfs.includes("M5") ? "M5" : tfs[0];
-  $("tfs").innerHTML = tfs.map((tf,i) => `<button data-tf="${tf}" aria-pressed="${tf===S.tf}" title="Key ${TF_KEYS[i]||""}">${tf}</button>`).join("");
+  $("tfs").innerHTML = tfs.map((tf,i) => `<button data-tf="${tf}" aria-pressed="${tf===S.tf}" title="Key ${TF_KEYS[tf]||""}">${tf}</button>`).join("");
   const pois = cur().pois || [];
   $("poibar").innerHTML = pois.length ? `<span class="help">Code POIs</span>` + POI_TFS.filter(tf => pois.some(p => p[0] === tf)).map(tf =>
     `<button class="chip" data-poi="${tf}" aria-pressed="${!!D.poi[tf]}">${tf} OB</button>`).join("") : "";
@@ -570,7 +570,7 @@ function renderTFs(){
      <button class="tool" id="undo" title="Remove your last drawing">↶</button><button class="tool" id="clearDraw" title="Remove all your drawings on this setup">✕</button>`;
 }
 const POI_TFS = ["M15","H1","H4"];
-const TF_KEYS = ["Q","W","E","R","Y"];
+const TF_KEYS = {M1:"Q",M2:"A",M3:"D",M5:"W",M15:"E",H1:"R",H4:"Y"};
 const toolName = {select:"Pan and select", line:"Trend line", ray:"Horizontal ray", bos:"BOS: horizontal line from the broken level to the break", choch:"CHoCH: horizontal line from the broken level to the break", box:"Box (zone / OB)", pos:"Entry box: drag from entry to stop, then drag the target, stop or right edge", fib:"Fib retracement", text:"Text: click where it goes, type, Enter"};
 const toolIcon = {select:"↖", line:"╱", ray:"→", bos:"BOS", choch:"CHoCH", box:"▭", pos:"Entry", fib:"Fib", text:"T"};
 
@@ -604,8 +604,8 @@ function drawChart(t){
   D.draft = null; D.selected = -1;
   // focus: from a little before the CoC leg / order to a little after the exit
   const startMs = Math.min(t.placed, ts(r.origin_time) || Infinity, ts(r.touch_time) || Infinity);
-  const padS = {M1:45*60, M5:4*3600, M15:24*3600, H1:5*86400, H4:20*86400}[S.tf];
-  const back = {M1:3, M5:10, M15:48, H1:200, H4:900}[S.tf];
+  const padS = {M1:45*60, M2:90*60, M3:2*3600, M5:4*3600, M15:24*3600, H1:5*86400, H4:20*86400}[S.tf];
+  const back = {M1:3, M2:5, M3:7, M5:10, M15:48, H1:200, H4:900}[S.tf];
   const from = Math.max(data[0].time, snap(Math.max(startMs, t.placed - back*3600e3)) - padS);
   const to = Math.min(data[data.length-1].time, snap(tradeEnd(t)) + padS/2);
   try { chart.timeScale().setVisibleRange({from, to}); } catch(e){ chart.timeScale().fitContent(); }
@@ -1105,7 +1105,7 @@ document.addEventListener("keydown", e => {
   else if ((e.key === "Delete" || e.key === "Backspace") && D.selected >= 0){ e.preventDefault(); deleteSelected(); }
   else if (k === "v") setTool("select"); else if (k === "l") setTool("line"); else if (k === "h") setTool("ray"); else if (k === "b") setTool("box"); else if (k === "f") setTool("fib");
   else if (k === "g") setTool("bos"); else if (k === "c") setTool("choch"); else if (k === "p") setTool("pos"); else if (k === "x") setTool("text"); else if (k === "m"){ const t = S.view[S.sel]; if (t) setUseMine(!t.mine); }
-  else { const i = ["q","w","e","r","y"].indexOf(k); const tfs = availableTFs(); if (i >= 0 && tfs[i]){ S.tf = tfs[i]; store.set("btr:tf", S.tf); drawChart(S.view[S.sel]); } }
+  else { const tf = Object.keys(TF_KEYS).find(x => TF_KEYS[x].toLowerCase() === k); if (tf && availableTFs().includes(tf)){ S.tf = tf; store.set("btr:tf", S.tf); drawChart(S.view[S.sel]); } }
 });
 const retheme = () => { themeChart(); if (S.tab === "stats" && cur()) renderStats(); };
 try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", retheme); } catch(e){}

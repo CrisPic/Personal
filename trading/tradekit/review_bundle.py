@@ -5,7 +5,7 @@
     python -m tradekit.review_bundle review/x_outcomes.csv --instrument US30 --out review/x.html
 
 Writes one self-contained HTML file (the review app with the data inside):
-open it in a browser, step through the trades on M1/M5/M15/H1 charts, mark
+open it in a browser, step through the trades on M1/M2/M3/M5/M15/H1/H4 charts, mark
 each Take or Skip with reasons, and read the stats. `--json` writes only the
 data, for dropping into the published copy of the app.
 
@@ -34,16 +34,18 @@ MARKER = "/*__BUNDLE__*/null"
 # Candles kept around each trade: (before the order, after the exit).
 WINDOWS = {
     "M1": (pd.Timedelta(hours=12), pd.Timedelta(hours=4)),
+    "M2": (pd.Timedelta(hours=24), pd.Timedelta(hours=6)),
+    "M3": (pd.Timedelta(hours=36), pd.Timedelta(hours=8)),
     "M5": (pd.Timedelta(days=4), pd.Timedelta(days=1)),
     "M15": (pd.Timedelta(days=15), pd.Timedelta(days=2)),
     "H1": (pd.Timedelta(days=45), pd.Timedelta(days=5)),
     "H4": (pd.Timedelta(days=120), pd.Timedelta(days=15)),
 }
-TFS = ("M1", "M5", "M15", "H1", "H4")
+TFS = ("M1", "M2", "M3", "M5", "M15", "H1", "H4")
 POI_TFS = ("M15", "H1", "H4")  # order blocks found on these timeframes are drawn as POIs
 POI_SWING = 3  # swing size for the POI structure
 NO_EXIT = pd.Timedelta(hours=4)  # trades that never filled: show this long after the order
-MAX_SPAN = {"M1": pd.Timedelta(hours=36), "M5": pd.Timedelta(days=8)}  # cap very long trades
+MAX_SPAN = {"M1": pd.Timedelta(hours=36), "M2": pd.Timedelta(hours=48), "M3": pd.Timedelta(hours=72), "M5": pd.Timedelta(days=8)}  # cap very long trades
 
 
 def read_trades(path: str) -> pd.DataFrame:
