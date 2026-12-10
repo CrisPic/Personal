@@ -194,7 +194,7 @@ code{font-family:var(--mono);font-size:12px;background:var(--sunk);padding:1px 4
             <button id="nextun" title="Next not reviewed (N)">Next unreviewed</button>
           </div>
         </div>
-        <div class="chartbar2"><div class="poibar" id="poibar"></div><label class="help" style="display:flex;gap:6px;align-items:center" title="For this setup only: your entry box (P) replaces the code's entry, stop and target, and the result is re-run on the candles. Turns on by itself when you draw an entry box. Stats and export follow."><input type="checkbox" id="usemine"> This setup: use my entry box (M)</label><span class="help">Your drawings save with this setup. Click one to select it, drag its handles to extend or move it, Delete removes it, double-click a text to edit. Esc cancels a tool.</span></div>
+        <div class="chartbar2"><div class="poibar" id="poibar"></div><label class="help" style="display:flex;gap:6px;align-items:center" title="For this setup only: your entry box (P) replaces the code's entry, stop and target, and the result is re-run on the candles. Turns on by itself when you draw an entry box. Stats and export follow."><input type="checkbox" id="usemine"> This setup: use my entry box (M)</label><label class="help" style="display:flex;gap:6px;align-items:center" title="Spread used when your entry boxes are simulated. The chart shows bid prices: a buy fills when the ask (bid + spread) reaches your entry, a short is stopped when the ask reaches your stop. Starts at the median spread of the data.">Spread <input type="number" id="spread" step="0.1" min="0" style="width:64px"></label><span class="help">Your drawings save with this setup. Click one to select it, drag its handles to extend or move it, Delete removes it, double-click a text to edit. Esc cancels a tool.</span></div>
         <div id="chart"></div>
         <div class="legend">
           <span><i style="border-color:var(--accent)"></i>Entry</span>
@@ -402,7 +402,7 @@ function addSet(set){
 }
 function fromBundle(b, fallbackName){
   const s = makeSet(b.name || fallbackName, b.trades || [], {instrument:b.instrument, decimals:b.decimals, candles:b.candles||{}, labels:b.labels||[]});
-  s.pois = b.pois || []; s.windows = b.windows || null; return s;
+  s.pois = b.pois || []; s.windows = b.windows || null; s.spread = b.spread || 0; s.trades.forEach(t => { delete t._code; }); return s;
 }
 async function loadFiles(files){
   for (const f of files){
@@ -683,7 +683,7 @@ function paint(){
 function nearestPois(t, per = 2){
   const at = t.placed / 1000, out = [];
   for (const tf of POI_TFS){
-    const live = (cur().pois || []).filter(p => p[0] === tf && p[2] <= at && (p[3] == null || p[3] > at));
+    const live = (cur().pois || []).filter(p => p[0] === tf && p[2] <= at && (p[3] == null || p[3] > at) && (p[8] == null || p[8] > at)); // still fresh: not closed through, not even touched
     const dem = live.filter(p => p[6] > 0 && p[4] <= t.entry).sort((a,b) => b[5] - a[5]).slice(0, per);
     const sup = live.filter(p => p[6] < 0 && p[5] >= t.entry).sort((a,b) => a[4] - b[4]).slice(0, per);
     out.push(...dem, ...sup);
@@ -862,7 +862,7 @@ function applyMine(t, set){
 // fill and exit of your entry box on the finest candles: limit order from the box start, valid until its right edge;
 // a candle that touches both stop and target counts as the stop (same as the backtester, no costs)
 function simPos(d, set){
-  const dir = d.p2 < d.p1 ? 1 : -1, entry = d.p1, stop = d.p2, target = d.p3, risk = Math.abs(entry - stop);
+  const dir = d.p2 < d.p1 ? 1 : -1, entry = d.p1, stop = d.p2, target = d.p3, risk = Math.abs(entry - stop), sp = spreadOf(set);
   const out = {placed:d.t1*1000, dir, entry, stop, target, risk, rr: risk ? Math.abs(target - entry) / risk : NaN,
     exit:NaN, entryT:NaN, exitT:NaN, R:NaN, status:"nofill"};
   const bars = set.candles.M1 && set.candles.M1.length ? set.candles.M1 : (set.candles.M5 || []);
@@ -872,20 +872,22 @@ function simPos(d, set){
     const [tt, , h, l, c] = bars[i];
     if (!filled){
       if (tt > d.t2) return out; // never filled inside the box
-      if (dir > 0 ? l <= entry : h >= entry){ filled = true; out.entryT = tt*1000;
-        if (dir > 0 ? l <= stop : h >= stop){ Object.assign(out, {exit:stop, exitT:tt*1000, R:-1, status:"loss"}); return out; }
+      if (dir > 0 ? l + sp <= entry : h >= entry){ filled = true; out.entryT = tt*1000;
+        if (dir > 0 ? l <= stop : h + sp >= stop){ Object.assign(out, {exit:stop, exitT:tt*1000, R:-1, status:"loss"}); return out; }
         continue; }
       continue;
     }
-    if (dir > 0 ? l <= stop : h >= stop){ Object.assign(out, {exit:stop, exitT:tt*1000, R:-1, status:"loss"}); return out; }
-    if (dir > 0 ? h >= target : l <= target){ Object.assign(out, {exit:target, exitT:tt*1000, R:out.rr, status:"win"}); return out; }
+    if (dir > 0 ? l <= stop : h + sp >= stop){ Object.assign(out, {exit:stop, exitT:tt*1000, R:-1, status:"loss"}); return out; }
+    if (dir > 0 ? h >= target : l + sp <= target){ Object.assign(out, {exit:target, exitT:tt*1000, R:out.rr, status:"win"}); return out; }
     if (i + 1 < bars.length && bars[i+1][0] - tt > 6*3600){ Object.assign(out, {exit:c, exitT:tt*1000, R:dir*(c-entry)/risk, status:"open"}); return out; } // end of loaded candles
   }
   if (filled){ const b = bars[bars.length-1]; Object.assign(out, {exit:b[4], exitT:b[0]*1000, R:dir*(b[4]-entry)/risk, status:"open"}); }
   return out;
 }
+function spreadOf(set){ set = set || cur(); const v = store.get(set.key + ":spread", null); return Number.isFinite(v) ? v : (set.spread || 0); }
+function setSpread(v){ const s = cur(); if (!s || !Number.isFinite(v)) return; store.set(s.key + ":spread", v); s.trades.forEach(t => applyMine(t, s)); applyFilters(); render(); }
 function setUseMine(on){ const t = S.view[S.sel]; if (!t || !myPos(t)) return; setVerdict({mine:on}); applyMine(t); applyFilters(); render(); }
-function syncUseMine(t){ const cb = $("usemine"), has = !!(t && myPos(t)); cb.disabled = !has; cb.checked = has && verdictOf(t).mine !== false;
+function syncUseMine(t){ const se = $("spread"); if (document.activeElement !== se) se.value = spreadOf().toFixed(1); const cb = $("usemine"), has = !!(t && myPos(t)); cb.disabled = !has; cb.checked = has && verdictOf(t).mine !== false;
   cb.parentElement.style.opacity = has ? 1 : .5; cb.parentElement.title = has ? "For this setup only: your entry box replaces the code's entry, stop and target, and the result is re-run on the candles." : "Draw an entry box (P) on this setup to use it instead of the code's."; }
 
 /* ---------- verdicts ---------- */
@@ -1066,6 +1068,8 @@ $("risk").addEventListener("input", () => renderStats());
 $("dataset").addEventListener("change", e => { S.cur = +e.target.value; S.sel = 0; store.set("btr:last", cur().name); refreshDatasets(); applyFilters(); render(); });
 $("autonext").checked = store.get("btr:autonext", false);
 $("usemine").addEventListener("change", e => setUseMine(e.target.checked));
+$("spread").addEventListener("change", e => setSpread(parseFloat(e.target.value)));
+$("spread").addEventListener("keydown", e => e.stopPropagation());
 $("autonext").addEventListener("change", e => store.set("btr:autonext", e.target.checked));
 $("btn-load").onclick = () => $("file").click();
 $("file").addEventListener("change", e => { loadFiles([...e.target.files]); e.target.value = ""; });

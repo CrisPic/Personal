@@ -53,6 +53,11 @@ def test_orders_follow_the_sequence(run):
         # the refined zone overlaps the HTF zone
         assert m["refine_low"] <= m["zone_high"] and m["refine_high"] >= m["zone_low"]
         assert (o.target - o.entry) / (o.entry - o.stop) >= p.min_rr - 1e-9
+        # the chart is bid: shorts' stop and longs' entry are moved by the spread at the order
+        if d == 1:
+            assert o.entry == pytest.approx(m["ltf_ob_high"] + m["spread"])
+        else:
+            assert o.stop == pytest.approx(m["origin"] + m["spread"])
         if m["counter"]:
             assert m.get("confirm_time")
     assert funnel  # the funnel counts are filled in

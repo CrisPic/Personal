@@ -114,11 +114,12 @@ def candle_rows(bars: pd.DataFrame, intervals, nd: int) -> list[list]:
 def order_blocks(bars: pd.DataFrame, tf: str, intervals, nd: int, n: int = POI_SWING, life: int = 1500) -> list[list]:
     """Order blocks left by every BOS / CHoCH on `tf`, as POI boxes.
 
-    Row: [tf, start, known, end, low, high, dir, kind] with times in epoch seconds.
+    Row: [tf, start, known, end, low, high, dir, kind, touch] with times in epoch seconds.
     start = the order-block candle, known = when the break that made it closed,
     end = the first close through the far side (the zone is spent), or None
     while it still holds `life` candles later. Only boxes that overlap the
-    trade windows are kept.
+    trade windows are kept. touch = the first candle after the break that comes
+    back into the zone (the zone is no longer fresh), or None.
     """
     if len(bars) < 3 * n + 2:
         return []
@@ -126,6 +127,7 @@ def order_blocks(bars: pd.DataFrame, tf: str, intervals, nd: int, n: int = POI_S
     idx = bars.index
     secs = ((idx - pd.Timestamp(0, tz="UTC")) // pd.Timedelta(seconds=1)).to_numpy()
     close = bars["close"].to_numpy(float)
+    lows, highs = bars["low"].to_numpy(float), bars["high"].to_numpy(float)
     wins = merge(intervals)
     out, seen = [], set()
     for e in ev:
@@ -142,7 +144,10 @@ def order_blocks(bars: pd.DataFrame, tf: str, intervals, nd: int, n: int = POI_S
         if not any(a <= wb and b >= wa for wa, wb in wins):
             continue
         known = int(e.known_at.timestamp())
-        out.append([tf, start, known, end, round(e.ob_low, nd), round(e.ob_high, nd), e.direction, e.kind])
+        back = lows[e.bar + 1:e.bar + 1 + life] <= e.ob_high if e.direction == 1 else highs[e.bar + 1:e.bar + 1 + life] >= e.ob_low
+        tk = np.flatnonzero(back)
+        touch = int(secs[e.bar + 1 + tk[0]]) if len(tk) else None
+        out.append([tf, start, known, end, round(e.ob_low, nd), round(e.ob_high, nd), e.direction, e.kind, touch])
     return out
 
 
@@ -185,6 +190,7 @@ def build(trades_path: str, instrument: str | None = None, labels_path: str | No
             candles[tf] = candle_rows(bars, spans(t, tf), nd)
             if tf in POI_TFS:
                 pois += order_blocks(bars, tf, spans(t, "H1"), nd)
+    spread = float(m1["spread"].median()) if m1 is not None and "spread" in m1 and len(m1) else 0.0
     rows = [{k: _clean(v) for k, v in r.items()} for r in t.to_dict("records")]
     labels = []
     if labels_path:
@@ -201,6 +207,7 @@ def build(trades_path: str, instrument: str | None = None, labels_path: str | No
         "labels": labels,
         "candles": candles,
         "pois": pois,
+        "spread": round(spread, nd),
         "windows": {tf: [int(a.total_seconds()), int(b.total_seconds())] for tf, (a, b) in WINDOWS.items()},
     }
 

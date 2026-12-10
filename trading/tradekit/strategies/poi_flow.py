@@ -60,6 +60,9 @@ class POIFlowParams:
     min_rr: float = 1.0
     counter_trend: bool = True
     origin_tol: float = 0.15  # the CHoCH leg must start in the refined zone, +/- this fraction of its height
+    tp_full_leg: bool = True  # -0.5 of the whole leg: its extreme up to the fill, not just up to the CHoCH candle
+    spread_adjust: bool = True  # the chart is bid: shorts' stop + spread, longs' entry + spread
+    spread_pts: float | None = None  # spread used for the adjustment; None = the data's spread at the order
 
 
 def with_ny(**kw) -> POIFlowParams:
@@ -130,6 +133,7 @@ def generate(m1: pd.DataFrame, inst: Instrument, p: POIFlowParams = POIFlowParam
     clock = inst.chart_clock
     t1 = m1.index.as_unit("ns").asi8
     lo1, hi1 = m1["low"].to_numpy(float), m1["high"].to_numpy(float)
+    sp1 = m1["spread"].fillna(0).to_numpy(float) if "spread" in m1 else np.zeros(len(m1))
 
     htf = [z for tf in p.htf for z in _zones(_bars(m1, tf, clock), tf, p.htf_swing)]
     ref_bars = _bars(m1, p.refine_tf, clock)
@@ -221,14 +225,19 @@ def generate(m1: pd.DataFrame, inst: Instrument, p: POIFlowParams = POIFlowParam
         # order on the CHoCH order block: the whole candle, wicks included
         entry = choch.ob_high if d == 1 else choch.ob_low
         stop = choch.origin_price - d * pad
+        ip = np.searchsorted(t1, _ns(placed))
+        spread = p.spread_pts if p.spread_pts is not None else (sp1[ip - 1] if ip > 0 else 0.0)
+        if p.spread_adjust:  # what the bid chart shows: a buy limit filled when the bid touches the OB, a short stopped only if the bid goes past it
+            if d == 1:
+                entry += spread
+            else:
+                stop += spread
         risk = (entry - stop) * d
         if risk <= 0:
             continue
         lb = ltf.bars
         seg = lb.iloc[choch.origin_bar:choch.bar + 1]
         ext_from = seg["high"].max() if d == 1 else seg["low"].min()
-        leg = abs(ext_from - choch.origin_price)
-        target = ext_from + d * p.tp_ext * leg
         cap = None
         if counter:  # next opposite M15 order block in the way
             opp = [z for z in refine[:np.searchsorted(ref_known, _ns(placed), side="right")]
@@ -236,10 +245,26 @@ def generate(m1: pd.DataFrame, inst: Instrument, p: POIFlowParams = POIFlowParam
                    and ((z["lo"] > entry) if d == 1 else (z["hi"] < entry))]
             if opp:
                 cap = min(z["lo"] for z in opp) if d == 1 else max(z["hi"] for z in opp)
-                target = min(target, cap) if d == 1 else max(target, cap)
-        rr = (target - entry) * d / risk
+
+        def tgt(ext):
+            t_ = ext + d * p.tp_ext * abs(ext - choch.origin_price)
+            if cap is not None:
+                t_ = min(t_, cap) if d == 1 else max(t_, cap)
+            return t_
+
+        target = tgt(ext_from)
+        rr = (target - entry) * d / risk  # decided when the order is placed
         if rr < p.min_rr:
             continue
+        if p.tp_full_leg:  # the leg keeps running after the CHoCH; it ends where the pullback to our entry starts
+            exp_ns = _ns(min(placed + pd.Timedelta(minutes=p.expiry_min), end))
+            je = np.searchsorted(t1, exp_ns, side="right")
+            fill = np.flatnonzero((lo1[ip:je] + sp1[ip:je] <= entry) if d == 1 else (hi1[ip:je] >= entry))
+            jf = ip + (fill[0] if len(fill) else je - ip)
+            if jf > ip:  # target moved at the fill, from what was known then
+                more = hi1[ip:jf].max() if d == 1 else lo1[ip:jf].min()
+                ext_from = max(ext_from, more) if d == 1 else min(ext_from, more)
+                target = tgt(ext_from)
         step("8 order")
         key = (placed, d)
         if key in used:
@@ -249,7 +274,7 @@ def generate(m1: pd.DataFrame, inst: Instrument, p: POIFlowParams = POIFlowParam
             placed=placed, expires=min(placed + pd.Timedelta(minutes=p.expiry_min), end), direction=d,
             entry=float(entry), stop=float(stop), target=float(target), tag="A",
             meta=dict(
-                kind="CHoCH", ltf=p.ltf, planned_rr=rr,
+                kind="CHoCH", ltf=p.ltf, planned_rr=rr, spread=spread, leg_extreme=ext_from,
                 htf_tf=H["tf"], zone_kind=H["kind"], zone_low=H["lo"], zone_high=H["hi"],
                 zone_time=H["start"], zone_ob_time=H["start"], zone_known=H["known"], htf_touch_time=T,
                 refine_tf=p.refine_tf, refine_low=R["lo"], refine_high=R["hi"], refine_time=R["start"],
