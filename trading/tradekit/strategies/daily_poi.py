@@ -48,7 +48,11 @@ class DailyParams:
     min_risk_pts: float = 3.0
     max_risk_frac: float = 0.6  # risk at most this share of the leg (the OB is not the whole leg)
     spread_pts: float | None = None
-    one_per_day: bool = True
+    one_per_day: bool = True  # kept for old callers: same as max_per_day=1
+    max_per_day: int = 1
+    bias_tfs: tuple = ()  # e.g. ("H1",): trade only in the direction of the last break on these timeframes
+    require_bos: bool = False
+    rr_at_fill: bool = False  # check min_rr with the target at the fill (the leg may have stretched): the order only arms once RR >= min_rr  # an opposite LTF BOS into the zone before the CHoCH
     entry_fib: float | None = None  # e.g. 0.618: enter at that retracement of the CHoCH leg instead of its OB
 
 
@@ -64,6 +68,7 @@ def generate(m1: pd.DataFrame, inst: Instrument, p: DailyParams = DailyParams())
                    key=lambda z: z["known"])
     zknown = np.array([_ns(z["known"]) for z in zones], dtype=np.int64)
     ltf = _Events(_bars(m1, p.ltf, clock), p.ltf_swing)
+    trend = {tf: _Events(_bars(m1, tf, clock), 3) for tf in ("M15", "H1", "H4")}
     lb = ltf.bars
     age_ns = int(p.max_age_h * 3600 * 10**9)
 
@@ -122,7 +127,7 @@ def generate(m1: pd.DataFrame, inst: Instrument, p: DailyParams = DailyParams())
 
         target = tgt(ext)
         risk = (entry - stop) * d
-        if risk <= 0 or (target - entry) * d / risk < p.min_rr:
+        if risk <= 0 or (not p.rr_at_fill and (target - entry) * d / risk < p.min_rr):
             continue
         expires = min(placed + pd.Timedelta(minutes=p.expiry_min), end)
         je = np.searchsorted(t1, _ns(expires), side="right")
@@ -132,7 +137,17 @@ def generate(m1: pd.DataFrame, inst: Instrument, p: DailyParams = DailyParams())
             more = hi1[ip:jf].max() if d == 1 else lo1[ip:jf].min()
             ext = max(ext, more) if d == 1 else min(ext, more)
             target = tgt(ext)
+        if p.rr_at_fill and (target - entry) * d / risk < p.min_rr:
+            continue
         bos = [b for b in ltf.between(t0 - pd.Timedelta(minutes=90), placed) if b.direction == -d]
+        if p.require_bos and not bos:
+            continue
+        bias = {}
+        for tf, ev in trend.items():
+            last = ev.last_before(placed)
+            bias[tf] = 0 if last is None else last.direction
+        if any(bias[tf] != d for tf in p.bias_tfs):
+            continue
         orders.append(Order(
             placed=placed, expires=expires, direction=d, entry=float(entry), stop=float(stop), target=float(target),
             tag="D", meta=dict(
@@ -141,7 +156,8 @@ def generate(m1: pd.DataFrame, inst: Instrument, p: DailyParams = DailyParams())
                 zone_time=best["start"], zone_known=best["known"],
                 refine_tf=best["tf"], refine_low=best["lo"], refine_high=best["hi"], refine_time=best["start"],
                 touch_time=t0, bos_time=bos[-1].time if bos else None, break_time=e.time,
-                origin=e.origin_price, origin_time=t0, level=e.level, ltf_ob_low=e.ob_low, ltf_ob_high=e.ob_high,
+                origin=e.origin_price, origin_time=t0, leg=leg, zone_age_h=(o_ns - _ns(best["known"])) / 3.6e12,
+                bias_m15=bias["M15"], bias_h1=bias["H1"], bias_h4=bias["H4"], has_bos=bool(bos), level=e.level, ltf_ob_low=e.ob_low, ltf_ob_high=e.ob_high,
             )))
     return orders
 
@@ -152,10 +168,11 @@ def run(m1: pd.DataFrame, inst: Instrument, p: DailyParams, start=None, costs: C
     orders = generate(m1, inst, p)
     if start is not None:
         orders = [o for o in orders if o.placed >= pd.Timestamp(start, tz="UTC")]
-    rows, done_days, busy = [], set(), pd.Timestamp(0, tz="UTC")
+    cap = p.max_per_day if p.one_per_day else 10**6
+    rows, per_day, busy = [], {}, pd.Timestamp(0, tz="UTC")
     for o in sorted(orders, key=lambda o: o.placed):
         day = o.placed.tz_convert("Europe/Rome").date()
-        if p.one_per_day and day in done_days:
+        if per_day.get(day, 0) >= cap:
             continue
         if o.placed < busy:
             continue
@@ -165,7 +182,7 @@ def run(m1: pd.DataFrame, inst: Instrument, p: DailyParams, start=None, costs: C
         if len(t):
             r = t.iloc[0]
             base.update(entry_time=r.entry_time, exit_time=r.exit_time, exit=r.exit, reason=r.reason, R=r.R, R_gross=r.R_gross)
-            done_days.add(day)
+            per_day[day] = per_day.get(day, 0) + 1
             busy = pd.Timestamp(r.exit_time)
             rows.append(base)
         else:
