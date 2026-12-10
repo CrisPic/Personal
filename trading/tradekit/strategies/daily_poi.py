@@ -49,6 +49,7 @@ class DailyParams:
     max_risk_frac: float = 0.6  # risk at most this share of the leg (the OB is not the whole leg)
     spread_pts: float | None = None
     one_per_day: bool = True
+    entry_fib: float | None = None  # e.g. 0.618: enter at that retracement of the CHoCH leg instead of its OB
 
 
 def generate(m1: pd.DataFrame, inst: Instrument, p: DailyParams = DailyParams()) -> list[Order]:
@@ -102,13 +103,13 @@ def generate(m1: pd.DataFrame, inst: Instrument, p: DailyParams = DailyParams())
             continue
         ip = np.searchsorted(t1, _ns(placed))
         spread = p.spread_pts if p.spread_pts is not None else (sp1[ip - 1] if ip > 0 else 0.0)
-        entry = e.ob_high if d == 1 else e.ob_low
         stop = e.origin_price
         seg = lb.iloc[e.origin_bar:e.bar + 1]
         ext = seg["high"].max() if d == 1 else seg["low"].min()
         leg = abs(ext - e.origin_price)
+        entry = (e.ob_high if d == 1 else e.ob_low) if p.entry_fib is None else ext - d * p.entry_fib * leg
         raw_risk = abs(entry - stop)
-        if leg <= 0 or raw_risk < p.min_risk_pts or raw_risk > p.max_risk_frac * leg:
+        if leg <= 0 or raw_risk < p.min_risk_pts or (p.entry_fib is None and raw_risk > p.max_risk_frac * leg):
             continue
         if d == 1:
             entry += spread
