@@ -1,3 +1,4 @@
+<meta charset="utf-8">
 <title>Backtest Review Desk</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -72,6 +73,7 @@ h2{font-size:13px;margin:0;font-weight:600;text-transform:uppercase;letter-spaci
 #overlay{position:absolute;left:0;top:0;pointer-events:none;z-index:3}
 #overlay.drawing{pointer-events:auto;cursor:crosshair;touch-action:none}
 .tools{display:flex;gap:2px;flex-wrap:wrap}
+.textin{position:absolute;z-index:5;font:12px var(--sans);padding:2px 6px;border:1px solid var(--warn);border-radius:4px;background:var(--panel);color:var(--fg);min-width:160px}
 .tool{min-width:32px;padding:3px 8px;font-family:var(--mono);font-size:12px}
 .tool[aria-pressed=true],.chip[aria-pressed=true]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
 .chip{padding:2px 9px;font-size:12px;border-radius:99px}
@@ -193,13 +195,13 @@ code{font-family:var(--mono);font-size:12px;background:var(--sunk);padding:1px 4
             <button id="nextun" title="Next not reviewed (N)">Next unreviewed</button>
           </div>
         </div>
-        <div class="chartbar2"><div class="poibar" id="poibar"></div><span class="help">Your drawings save with this setup. Click one to select it, Delete removes it. Esc cancels a tool.</span></div>
+        <div class="chartbar2"><div class="poibar" id="poibar"></div><label class="help" style="display:flex;gap:6px;align-items:center" title="For this setup only: your entry box (P) replaces the code's entry, stop and target, and the result is re-run on the candles. Turns on by itself when you draw an entry box. Stats and export follow."><input type="checkbox" id="usemine"> This setup: use my entry box (M)</label><label class="help" style="display:flex;gap:6px;align-items:center" title="Spread paid on your entry boxes. Your levels trigger when the chart (bid) touches them, as in your analysis; a buy then fills at entry + spread and a short closes at stop or target + spread, so the spread only lowers the R. Starts at the median spread of the data.">Spread <input type="number" id="spread" step="0.1" min="0" style="width:64px"></label><span class="help">Your drawings save with this setup. Click one to select it, drag its handles to extend or move it, Delete removes it, double-click a text to edit. Esc cancels a tool.</span></div>
         <div id="chart"></div>
         <div class="legend">
           <span><i style="border-color:var(--accent)"></i>Entry</span>
           <span><i style="border-color:var(--dn)"></i>Stop</span>
           <span><i style="border-color:var(--up)"></i>Target</span>
-          <span><i style="border-color:var(--zone)"></i>Setup POI / entry OB</span>
+          <span><i style="border-color:var(--zone)"></i>HTF POI · M15 refined (dashed) · entry OB</span>
           <span><i style="border-color:var(--up)"></i><i style="border-color:var(--dn)"></i>Code OBs live at the order: 2 nearest demand below, 2 supply above</span>
           <span><i style="border-color:var(--warn)"></i>Your drawings</span>
           <span>Times are Italian (Europe/Rome)</span>
@@ -282,8 +284,8 @@ code{font-family:var(--mono);font-size:12px;background:var(--sunk);padding:1px 4
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const TFS = ["M1","M5","M15","H1","H4"];
-const TF_SEC = {M1:60,M5:300,M15:900,H1:3600,H4:14400};
+const TFS = ["M1","M2","M3","M5","M15","H1","H4"];
+const TF_SEC = {M1:60,M2:120,M3:180,M5:300,M15:900,H1:3600,H4:14400};
 // candles shown around each trade (seconds before the order, after the exit), same as review_bundle.py
 const DEFAULT_TAGS = ["Good setup","CoC too liberal","No HTF POI","Middle of range","Leg too big","Too late","Chop","Entry too far","Stop too tight"];
 const WEEKDAYS = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
@@ -396,11 +398,12 @@ function addSet(set){
   if (existing >= 0) S.sets[existing] = set; else S.sets.push(set);
   S.cur = existing >= 0 ? existing : S.sets.length - 1; S.sel = 0;
   store.set("btr:last", set.name);
+  set.trades.forEach(t => applyMine(t, set));
   refreshDatasets(); applyFilters(); render();
 }
 function fromBundle(b, fallbackName){
   const s = makeSet(b.name || fallbackName, b.trades || [], {instrument:b.instrument, decimals:b.decimals, candles:b.candles||{}, labels:b.labels||[]});
-  s.pois = b.pois || []; s.windows = b.windows || null; return s;
+  s.pois = b.pois || []; s.windows = b.windows || null; s.spread = b.spread || 0; s.trades.forEach(t => { delete t._code; }); return s;
 }
 async function loadFiles(files){
   for (const f of files){
@@ -487,7 +490,8 @@ function renderDetail(){
     `<span class="pill ${t.status==="win"?"take":t.status==="loss"?"skip":"none"}">${statusText[t.status]} ${fR(t.R)}R</span>`;
   $("thead").innerHTML = `<span class="big">#${t.n} · ${fmtDT(t.placed, true)}</span>
     <span class="big ${t.dir>0?"up":"dn"}">${t.dir>0?"LONG":"SHORT"}</span>${res}
-    ${v.v ? `<span class="pill ${v.v}">You: ${v.v}</span>` : `<span class="pill none">Not reviewed</span>`}`;
+    ${v.v ? `<span class="pill ${v.v}">You: ${v.v}</span>` : `<span class="pill none">Not reviewed</span>`}
+    ${t.mine ? `<span class="pill take" title="Entry, stop, target and result come from your entry box">Your entry box</span>` : ""}`;
   const f = [];
   f.push(`Entry <b>${fp(t.entry)}</b>`, `Stop <b>${fp(t.stop)}</b>`);
   if (Number.isFinite(t.target)) f.push(`Target <b>${fp(t.target)}</b>`);
@@ -497,12 +501,15 @@ function renderDetail(){
   if (Number.isFinite(t.exitT)) f.push(`Exit <b>${fmtT(t.exitT)}</b>${Number.isFinite(t.exit)?` at <b>${fp(t.exit)}</b>`:""} · held ${dur(t.exitT - (t.entryT||t.placed))}`);
   const r = t.raw; if (r.zone_kind || r.poi_tf) f.push(`Zone <b>${esc(r.poi_tf||r.zone_kind)}</b>${r.zone_low?` ${fp(num(r.zone_low))}–${fp(num(r.zone_high))}`:""}`);
   if (r.sweep !== undefined && r.sweep !== "") f.push(`Sweep <b>${/true|1/i.test(r.sweep)?"yes":"no"}</b>`);
+  if (r.htf_tf) f.push(`HTF <b>${esc(r.htf_tf)}</b> ${fp(num(r.zone_low))}–${fp(num(r.zone_high))}`);
+  if (r.refine_low) f.push(`${esc(r.refine_tf||"M15")} <b>${fp(num(r.refine_low))}–${fp(num(r.refine_high))}</b>${/true/i.test(r.flip)?" flip":""}`);
+  if (r.counter !== undefined && r.counter !== "") f.push(/true/i.test(r.counter) ? `<b class="dn">Counter-trend</b> (M5 CHoCH ${Number.isFinite(ts(r.confirm_time)) ? fmtT(ts(r.confirm_time)) : "?"})` : `<b>With M15 trend</b>`);
   $("facts").innerHTML = f.map(x => `<span>${x}</span>`).join("");
   $("v-take").setAttribute("aria-pressed", v.v === "take"); $("v-skip").setAttribute("aria-pressed", v.v === "skip");
   $("tags").innerHTML = S.tags.map((g,i) => `<button class="tag" data-tag="${esc(g)}" aria-pressed="${(v.tags||[]).includes(g)}">${i<9?`<span class="kbd">${i+1}</span> `:""}${esc(g)}</button>`).join("");
   if (document.activeElement !== $("note")) $("note").value = v.note || "";
   $("kv").innerHTML = Object.entries(t.raw).filter(([,x]) => x !== "" && x != null).map(([k,x]) => `<div><span class="mut">${esc(k)}</span><span title="${esc(x)}">${esc(fmtCell(k,x))}</span></div>`).join("");
-  drawChart(t);
+  syncUseMine(t); drawChart(t);
 }
 function fmtCell(k, x){ if (/time|placed/.test(k) && Number.isFinite(ts(x))) return fmtDT(ts(x), true); const n = num(x); if (Number.isFinite(n) && String(x).length > 9) return n.toFixed(cur().decimals); return x; }
 function dur(ms){ const m = Math.round(ms/60000); return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m/60)} h ${m%60} min` : `${(m/1440).toFixed(1)} days`; }
@@ -511,8 +518,8 @@ function dur(ms){ const m = Math.round(ms/60000); return m < 60 ? `${m} min` : m
 // Candles come from lightweight-charts; everything drawn on top (trade box, zones, order blocks,
 // your own drawings) is painted on an overlay canvas so each shape starts and ends at real times.
 let chart = null, series = null, axisLines = [], CH = null;   // CH: what the overlay needs for the current trade
-const TF_RANK = {M1:0,M5:1,M15:2,H1:3,H4:4};
-const TOOLS = {select:"V", line:"L", ray:"H", box:"B", fib:"F"};
+const TF_RANK = {M1:0,M2:0.3,M3:0.6,M5:1,M15:2,H1:3,H4:4};
+const TOOLS = {select:"V", line:"L", ray:"H", bos:"G", choch:"C", box:"B", pos:"P", fib:"F", text:"X"};
 const FIB = [1, 0.786, 0.705, 0.618, 0.5, 0, -0.28, -0.5];
 const D = { tool:"select", draft:null, selected:-1, magnet: store.get("btr:magnet", true), poi: store.get("btr:poi", {M15:true,H1:true,H4:true}) };
 function css(v){ return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
@@ -528,6 +535,8 @@ function ensureChart(){
     crosshair:{mode:0} });
   series = chart.addCandlestickSeries({priceLineVisible:false, lastValueVisible:false});
   const cv = document.createElement("canvas"); cv.id = "overlay"; el.appendChild(cv);
+  el.addEventListener("pointerdown", onHandleDown, true);
+  el.addEventListener("dblclick", e => { if (D.tool !== "select" || D.selected < 0) return; const d = (verdictOf(S.view[S.sel]).draw || [])[D.selected]; if (d && d.type === "text"){ e.stopPropagation(); askText(e, null, D.selected); } }, true);
   cv.addEventListener("pointerdown", onDown); cv.addEventListener("pointermove", onMove); cv.addEventListener("pointerup", onUp);
   chart.subscribeClick(p => { if (D.tool === "select" && p.point) pick(p.point.x, p.point.y); });
   themeChart(); loop(); return true;
@@ -540,11 +549,11 @@ function themeChart(){
   dirty = true;
 }
 function lowerBound(arr, sec){ let lo = 0, hi = arr.length; while (lo < hi){ const m = (lo+hi) >> 1; if (arr[m][0] < sec) lo = m + 1; else hi = m; } return lo; }
-function winFor(tf){ const w = cur().windows; return (w && w[tf]) || ({M1:[3*3600,3600], M5:[12*3600,3*3600], M15:[3*86400,8*3600], H1:[10*86400,86400], H4:[120*86400,15*86400]})[tf]; }
+function winFor(tf){ const w = cur().windows; return (w && w[tf]) || ({M1:[3*3600,3600], M2:[5*3600,2*3600], M3:[7*3600,2*3600], M5:[12*3600,3*3600], M15:[3*86400,8*3600], H1:[10*86400,86400], H4:[120*86400,15*86400]})[tf]; }
 function tradeEnd(t){ return Number.isFinite(t.exitT) ? t.exitT : t.placed + 2*3600e3; }
 function sliceFor(t, tf){
   const arr = cur().candles[tf]; if (!arr || !arr.length) return [];
-  const w = winFor(tf), p = t.placed/1000, end = tradeEnd(t)/1000;
+  const c = t._code || t, w = winFor(tf), p = Math.min(t.placed, c.placed)/1000, end = Math.max(tradeEnd(t), tradeEnd(c))/1000;
   const a = lowerBound(arr, p - w[0]), b = lowerBound(arr, end + w[1] + 1);
   return arr.slice(a, b);
 }
@@ -552,7 +561,7 @@ function availableTFs(){ return TFS.filter(tf => (cur().candles[tf]||[]).length)
 function renderTFs(){
   const tfs = availableTFs();
   if (tfs.length && !tfs.includes(S.tf)) S.tf = tfs.includes("M5") ? "M5" : tfs[0];
-  $("tfs").innerHTML = tfs.map((tf,i) => `<button data-tf="${tf}" aria-pressed="${tf===S.tf}" title="Key ${TF_KEYS[i]||""}">${tf}</button>`).join("");
+  $("tfs").innerHTML = tfs.map((tf,i) => `<button data-tf="${tf}" aria-pressed="${tf===S.tf}" title="Key ${TF_KEYS[tf]||""}">${tf}</button>`).join("");
   const pois = cur().pois || [];
   $("poibar").innerHTML = pois.length ? `<span class="help">Code POIs</span>` + POI_TFS.filter(tf => pois.some(p => p[0] === tf)).map(tf =>
     `<button class="chip" data-poi="${tf}" aria-pressed="${!!D.poi[tf]}">${tf} OB</button>`).join("") : "";
@@ -561,18 +570,20 @@ function renderTFs(){
      <button class="tool" id="undo" title="Remove your last drawing">↶</button><button class="tool" id="clearDraw" title="Remove all your drawings on this setup">✕</button>`;
 }
 const POI_TFS = ["M15","H1","H4"];
-const TF_KEYS = ["Q","W","E","R","Y"];
-const toolName = {select:"Pan and select", line:"Trend line", ray:"Horizontal ray", box:"Box (zone / OB)", fib:"Fib retracement"};
-const toolIcon = {select:"↖", line:"╱", ray:"→", box:"▭", fib:"Fib"};
+const TF_KEYS = {M1:"Q",M2:"A",M3:"D",M5:"W",M15:"E",H1:"R",H4:"Y"};
+const toolName = {select:"Pan and select", line:"Trend line", ray:"Horizontal ray", bos:"BOS: horizontal line from the broken level to the break", choch:"CHoCH: horizontal line from the broken level to the break", box:"Box (zone / OB)", pos:"Entry box: drag from entry to stop, then drag the target, stop or right edge", fib:"Fib retracement", text:"Text: click where it goes, type, Enter"};
+const toolIcon = {select:"↖", line:"╱", ray:"→", bos:"BOS", choch:"CHoCH", box:"▭", pos:"Entry", fib:"Fib", text:"T"};
 
 function drawChart(t){
   renderTFs();
   const bars = t ? sliceFor(t, S.tf) : [];
   if (!t || !bars.length || !window.LightweightCharts){ if (chart){ chart.remove(); chart = null; series = null; CH = null; } $("chart").innerHTML = t ? schematic(t) : ""; return; }
   ensureChart();
-  if (CH && CH.t === t && CH.tf === S.tf && CH.n === bars.length){ dirty = true; return; } // same chart: keep zoom
-  const data = bars.map(b => { const tt = b[0] + romeOffsetSec(b[0]); return {time:tt, open:b[1], high:b[2], low:b[3], close:b[4]}; });
-  series.setData(data);
+  const same = CH && CH.t === t && CH.tf === S.tf && CH.n === bars.length; // same chart: keep zoom
+  const sig = [t.mine, t.placed, t.entry, t.stop, t.target, t.entryT, t.exitT].join("|");
+  if (same && CH.sig === sig){ dirty = true; return; }
+  const data = same ? CH.data : bars.map(b => { const tt = b[0] + romeOffsetSec(b[0]); return {time:tt, open:b[1], high:b[2], low:b[3], close:b[4]}; });
+  if (!same) series.setData(data);
   axisLines.forEach(l => series.removePriceLine(l)); axisLines = [];
   const A = (price, color, title) => { if (Number.isFinite(price)) axisLines.push(series.createPriceLine({price, color, lineVisible:false, axisLabelVisible:true, title})); };
   A(t.entry, css("--accent"), "entry"); A(t.stop, css("--dn"), "stop"); A(t.target, css("--up"), "target");
@@ -581,17 +592,20 @@ function drawChart(t){
   const mk = [];
   const ev = (ms, text, color, shape, pos) => { if (Number.isFinite(ms) && ms/1000 >= bars[0][0] - step && ms/1000 <= bars[bars.length-1][0] + step) mk.push({time:snap(ms), position:pos, color, shape, text}); };
   ev(ts(r.origin_time), "leg", css("--mut"), "circle", t.dir > 0 ? "belowBar" : "aboveBar");
+  ev(ts(r.touch_time), "touch", css("--zone"), "circle", t.dir > 0 ? "belowBar" : "aboveBar");
+  ev(ts(r.bos_time), "BOS", css("--mut"), "square", t.dir > 0 ? "belowBar" : "aboveBar");
   ev(ts(r.break_time), "CoC", css("--zone"), "square", t.dir > 0 ? "aboveBar" : "belowBar");
   ev(t.placed, "order", css("--accent"), t.dir > 0 ? "arrowUp" : "arrowDown", t.dir > 0 ? "belowBar" : "aboveBar");
   ev(t.entryT, "fill", css("--accent"), "circle", t.dir > 0 ? "belowBar" : "aboveBar");
   ev(t.exitT, t.status === "win" ? "target" : t.status === "loss" ? "stop" : "exit", t.status === "win" ? css("--up") : css("--dn"), "circle", t.dir > 0 ? "aboveBar" : "belowBar");
   mk.sort((a,b) => a.time - b.time); series.setMarkers(mk);
-  CH = { t, tf:S.tf, n:bars.length, bars, times: data.map(d => d.time), data };
-  D.draft = null; D.selected = -1; dirty = true;
+  CH = { t, tf:S.tf, n:bars.length, bars, times: data.map(d => d.time), data, sig };
+  dirty = true; if (same) return;
+  D.draft = null; D.selected = -1;
   // focus: from a little before the CoC leg / order to a little after the exit
   const startMs = Math.min(t.placed, ts(r.origin_time) || Infinity, ts(r.touch_time) || Infinity);
-  const padS = {M1:45*60, M5:4*3600, M15:24*3600, H1:5*86400, H4:20*86400}[S.tf];
-  const back = {M1:3, M5:10, M15:48, H1:200, H4:900}[S.tf];
+  const padS = {M1:45*60, M2:90*60, M3:2*3600, M5:4*3600, M15:24*3600, H1:5*86400, H4:20*86400}[S.tf];
+  const back = {M1:3, M2:5, M3:7, M5:10, M15:48, H1:200, H4:900}[S.tf];
   const from = Math.max(data[0].time, snap(Math.max(startMs, t.placed - back*3600e3)) - padS);
   const to = Math.min(data[data.length-1].time, snap(tradeEnd(t)) + padS/2);
   try { chart.timeScale().setVisibleRange({from, to}); } catch(e){ chart.timeScale().fitContent(); }
@@ -647,7 +661,10 @@ function paint(){
   }
   // 2. the trade's own POI and entry order block
   const z0 = ts(r.zone_ob_time) || ts(r.zone_time), zl = num(r.zone_low), zh = num(r.zone_high);
-  if (Number.isFinite(z0) && Number.isFinite(zl)) rect(g, z0/1000, endS, zl, zh, alpha(css("--zone"), .14), css("--zone"), `setup POI${r.poi_tf ? " " + r.poi_tf : ""}`, null, plotW, 1.5);
+  if (Number.isFinite(z0) && Number.isFinite(zl)) rect(g, z0/1000, endS, zl, zh, alpha(css("--zone"), .14), css("--zone"), `${r.htf_tf ? r.htf_tf + " POI" : "setup POI"}${r.poi_tf ? " " + r.poi_tf : ""}`, null, plotW, 1.5);
+  const fl = num(r.refine_low), fh = num(r.refine_high), f0 = ts(r.refine_time);
+  if (Number.isFinite(fl) && Number.isFinite(f0)) rect(g, f0/1000, endS, fl, fh, alpha(css("--zone"), .20), css("--zone"),
+    `${r.refine_tf || "M15"} refined${/true/i.test(r.flip) ? " · flip" : ""}`, [5,3], plotW, 1.5);
   const ol = num(r.ltf_ob_low), oh = num(r.ltf_ob_high), o0 = ts(r.origin_time);
   if (Number.isFinite(ol) && Number.isFinite(o0)) rect(g, o0/1000, endS, ol, oh, alpha(css("--zone"), .10), css("--zone"), "entry OB", [2,2], plotW);
   // 3. position box: order -> exit
@@ -660,14 +677,14 @@ function paint(){
   if (Number.isFinite(t.exit) && Number.isFinite(t.exitT) && t.status !== "nofill") seg(g, t.exitT/1000 - 4*TF_SEC[S.tf], t.exit, t.exitT/1000 + 4*TF_SEC[S.tf], t.exit, css("--fg"), 1, [2,2]);
   // 4. your drawings
   const mine = (verdictOf(t).draw || []);
-  mine.forEach((d, i) => shape(g, d, i === D.selected, plotW));
+  mine.forEach((d, i) => shape(g, D.draftSel && D.draftSel.i === i ? D.draftSel.d : d, i === D.selected, plotW));
   if (D.draft) shape(g, D.draft, true, plotW);
   g.restore();
 }
 function nearestPois(t, per = 2){
   const at = t.placed / 1000, out = [];
   for (const tf of POI_TFS){
-    const live = (cur().pois || []).filter(p => p[0] === tf && p[2] <= at && (p[3] == null || p[3] > at));
+    const live = (cur().pois || []).filter(p => p[0] === tf && p[2] <= at && (p[3] == null || p[3] > at) && (p[8] == null || p[8] > at)); // still fresh: not closed through, not even touched
     const dem = live.filter(p => p[6] > 0 && p[4] <= t.entry).sort((a,b) => b[5] - a[5]).slice(0, per);
     const sup = live.filter(p => p[6] < 0 && p[5] >= t.entry).sort((a,b) => a[4] - b[4]).slice(0, per);
     out.push(...dem, ...sup);
@@ -693,7 +710,19 @@ function shape(g, d, sel, plotW){
   const x0 = xOf(d.t1), y0 = yOf(d.p1); if (x0 == null || y0 == null) return;
   const x1 = d.t2 != null ? xOf(d.t2) : null, y1 = d.p2 != null ? yOf(d.p2) : null;
   g.strokeStyle = c; g.fillStyle = c; g.lineWidth = w;
-  if (d.type === "ray"){ g.beginPath(); g.moveTo(x0,y0); g.lineTo(plotW,y0); g.stroke(); g.fillText(fp(d.p1), x0 + 4, y0 - 14); }
+  if (d.type === "bos" || d.type === "choch"){ const L = Math.min(x0,x1), R = Math.max(x0,x1);
+    g.beginPath(); g.moveTo(L,y0); g.lineTo(R,y0); g.stroke();
+    const lab = d.type === "bos" ? "BOS" : "CHoCH", tw = g.measureText(lab).width; g.fillText(lab, (L+R)/2 - tw/2, y0 - 14); }
+  else if (d.type === "pos"){ const L = Math.min(x0,x1), R = Math.max(x0,x1), ys = yOf(d.p2), yt = yOf(d.p3); if (ys == null || yt == null) return;
+    g.fillStyle = alpha(css("--up"), .15); g.fillRect(L, Math.min(y0,yt), R-L, Math.abs(yt-y0));
+    g.fillStyle = alpha(css("--dn"), .15); g.fillRect(L, Math.min(y0,ys), R-L, Math.abs(ys-y0));
+    for (const [y, col] of [[y0, c], [ys, css("--dn")], [yt, css("--up")]]){ g.strokeStyle = col; g.beginPath(); g.moveTo(L,y); g.lineTo(R,y); g.stroke(); }
+    const risk = Math.abs(d.p1 - d.p2), rr = risk ? Math.abs(d.p3 - d.p1) / risk : 0, long = d.p2 < d.p1;
+    g.fillStyle = c; g.fillText(`${long?"Long":"Short"} ${fp(d.p1)} · RR ${rr.toFixed(2)}`, L + 4, y0 + (long ? 3 : -14));
+    g.fillStyle = css("--dn"); g.fillText(`stop ${fp(d.p2)}`, L + 4, ys + (long ? -14 : 3));
+    g.fillStyle = css("--up"); g.fillText(`target ${fp(d.p3)}`, L + 4, yt + (long ? 3 : -14)); }
+  else if (d.type === "text"){ g.font = "12px " + (css("--sans") || "sans-serif"); g.fillStyle = c; g.fillText(d.text || "", x0, y0 - 7); g.font = "10.5px " + (css("--mono") || "monospace"); }
+  else if (d.type === "ray"){ g.beginPath(); g.moveTo(x0,y0); g.lineTo(plotW,y0); g.stroke(); g.fillText(fp(d.p1), x0 + 4, y0 - 14); }
   else if (d.type === "line"){ g.beginPath(); g.moveTo(x0,y0); g.lineTo(x1,y1); g.stroke(); }
   else if (d.type === "box"){ g.fillStyle = alpha(c, .14); g.fillRect(Math.min(x0,x1), Math.min(y0,y1), Math.abs(x1-x0), Math.abs(y1-y0)); g.strokeRect(Math.min(x0,x1)+.5, Math.min(y0,y1)+.5, Math.abs(x1-x0), Math.abs(y1-y0));
     g.fillStyle = c; g.fillText(`${fp(Math.min(d.p1,d.p2))}–${fp(Math.max(d.p1,d.p2))}`, Math.min(x0,x1) + 4, Math.min(y0,y1) + 3); }
@@ -705,7 +734,7 @@ function shape(g, d, sel, plotW){
       g.beginPath(); g.moveTo(L,y); g.lineTo(R,y); g.stroke(); g.fillText(`${lv} · ${fp(p)}`, R + 4, y - 6); }
     g.globalAlpha = 1;
   }
-  if (sel){ for (const [x,y] of [[x0,y0],[x1,y1]]) if (x != null && y != null){ g.fillStyle = css("--panel"); g.fillRect(x-3,y-3,6,6); g.strokeRect(x-3.5,y-3.5,7,7); } }
+  if (sel){ for (const [x,y] of handlesOf(d)) if (x != null && y != null){ g.fillStyle = css("--panel"); g.fillRect(x-3,y-3,6,6); g.strokeRect(x-3.5,y-3.5,7,7); } }
 }
 
 /* ---------- drawing tools ---------- */
@@ -725,17 +754,21 @@ function onDown(e){
   if (D.tool === "select" || !CH) return;
   const pt = pointAt(e); if (!pt) return; e.preventDefault(); $("overlay").setPointerCapture(e.pointerId);
   if (D.tool === "ray"){ commit({type:"ray", t1:pt.t, p1:pt.p}); return; }
-  if (D.draft && D.draft.pending){ D.draft.t2 = pt.t; D.draft.p2 = pt.p; commit(D.draft); return; }
+  if (D.tool === "text"){ askText(e, pt); return; }
+  if (D.draft && D.draft.pending){ D.draft.t2 = pt.t; if (!(D.draft.type === "bos" || D.draft.type === "choch")) D.draft.p2 = pt.p; commit(D.draft); return; }
   D.draft = {type:D.tool, t1:pt.t, p1:pt.p, t2:pt.t, p2:pt.p, x0:e.clientX, y0:e.clientY}; dirty = true;
 }
-function onMove(e){ if (!D.draft) return; const pt = pointAt(e); if (!pt) return; D.draft.t2 = pt.t; D.draft.p2 = pt.p; dirty = true; }
+function onMove(e){ if (!D.draft) return; const pt = pointAt(e); if (!pt) return; D.draft.t2 = pt.t; D.draft.p2 = (D.draft.type === "bos" || D.draft.type === "choch") ? D.draft.p1 : pt.p; dirty = true; }
 function onUp(e){
   if (!D.draft) return;
   if (Math.hypot(e.clientX - D.draft.x0, e.clientY - D.draft.y0) > 5) commit(D.draft);
   else D.draft.pending = true; // click, move, click
 }
 function commit(d){
-  const {type, t1, p1, t2, p2} = d; const clean = type === "ray" ? {type, t1, p1} : {type, t1, p1, t2, p2};
+  const {type, t1, p1, p2} = d; let {t2} = d;
+  let clean = type === "ray" ? {type, t1, p1} : type === "text" ? {type, t1, p1, text:d.text} : {type, t1, p1, t2, p2};
+  if (type === "bos" || type === "choch") clean = {type, t1:Math.min(t1,t2), p1, t2:Math.max(t1,t2), p2:p1};
+  if (type === "pos"){ if (t2 < t1 + 10*TF_SEC[S.tf]) t2 = t1 + 20*TF_SEC[S.tf]; clean = {type, t1, p1, t2, p2, p3: p1 + 2*(p1 - p2)}; }
   const list = (verdictOf(S.view[S.sel]).draw || []).concat([clean]);
   setVerdict({draw: list}); D.draft = null; setTool("select"); D.selected = list.length - 1; renderList(); dirty = true;
 }
@@ -749,10 +782,59 @@ function distTo(d, x, y){
   const segD = (ax, ay, bx, by) => { const L = (bx-ax)**2 + (by-ay)**2; let u = L ? ((x-ax)*(bx-ax) + (y-ay)*(by-ay)) / L : 0; u = Math.max(0, Math.min(1, u)); return Math.hypot(x - (ax + u*(bx-ax)), y - (ay + u*(by-ay))); };
   if (d.type === "ray") return x >= x0 - 5 ? Math.abs(y - y0) : 1e9;
   if (d.type === "line") return segD(x0,y0,x1,y1);
+  if (d.type === "bos" || d.type === "choch") return segD(Math.min(x0,x1),y0,Math.max(x0,x1),y0);
+  if (d.type === "text"){ const w = (d.text||"").length * 7 + 4; return x >= x0 - 3 && x <= x0 + w && Math.abs(y - y0) < 10 ? 0 : 1e9; }
+  if (d.type === "pos"){ const L = Math.min(x0,x1), R = Math.max(x0,x1), ys = yOf(d.p2), yt = yOf(d.p3);
+    return Math.min(segD(L,y0,R,y0), segD(L,ys,R,ys), segD(L,yt,R,yt), segD(R,Math.min(ys,yt),R,Math.max(ys,yt)), segD(L,Math.min(ys,yt),L,Math.max(ys,yt))); }
   if (d.type === "box"){ const L = Math.min(x0,x1), R = Math.max(x0,x1), T = Math.min(y0,y1), B = Math.max(y0,y1);
     return Math.min(segD(L,T,R,T), segD(L,B,R,B), segD(L,T,L,B), segD(R,T,R,B)); }
   if (d.type === "fib"){ let m = segD(x0,y0,x1,y1); for (const lv of FIB){ const yy = yOf(d.p2 + (d.p1 - d.p2) * lv); m = Math.min(m, segD(Math.min(x0,x1), yy, Math.max(x0,x1) + 60, yy)); } return m; }
   return 1e9;
+}
+// draggable points of a drawing: [x, y, what it moves]
+function handlesOf(d){
+  const x0 = xOf(d.t1), y0 = yOf(d.p1), x1 = d.t2 != null ? xOf(d.t2) : null, y1 = d.p2 != null ? yOf(d.p2) : null;
+  if (d.type === "ray" || d.type === "text") return [[x0,y0,"a"]];
+  if (d.type === "bos" || d.type === "choch") return [[x0,y0,"a"],[x1,y0,"end"]];
+  if (d.type === "pos") return [[x0,y0,"a"],[x0,y1,"stop"],[x0,yOf(d.p3),"target"],[x1,y0,"end"]];
+  return [[x0,y0,"a"],[x1,y1,"b"]];
+}
+function dragTo(d, what, pt){
+  if (what === "a"){ const dt = pt.t - d.t1, dp = pt.p - d.p1; d.t1 = pt.t; d.p1 = pt.p;
+    if (d.type === "bos" || d.type === "choch"){ d.p2 = d.p1; }
+    if (d.type === "pos"){ d.t2 += dt; d.p2 += dp; d.p3 += dp; } }
+  else if (what === "b"){ d.t2 = pt.t; d.p2 = pt.p; }
+  else if (what === "end"){ d.t2 = pt.t; }
+  else if (what === "stop"){ d.p2 = pt.p; }
+  else if (what === "target"){ d.p3 = pt.p; }
+}
+function onHandleDown(e){
+  if (D.tool !== "select" || D.selected < 0 || !CH) return;
+  const list = verdictOf(S.view[S.sel]).draw || [], d = list[D.selected]; if (!d) return;
+  const rc = $("chart").getBoundingClientRect(), x = e.clientX - rc.left, y = e.clientY - rc.top;
+  const h = handlesOf(d).find(([hx,hy]) => hx != null && hy != null && Math.hypot(hx - x, hy - y) < 8); if (!h) return;
+  e.stopPropagation(); e.preventDefault();
+  D.drag = {i:D.selected, what:h[2], d:{...d}};
+  const move = ev => { const pt = pointAt(ev); if (!pt || !D.drag) return; dragTo(D.drag.d, D.drag.what, pt); D.draftSel = D.drag; dirty = true; };
+  const up = () => { window.removeEventListener("pointermove", move, true); window.removeEventListener("pointerup", up, true);
+    const g = D.drag; D.drag = null; D.draftSel = null; if (!g) return;
+    const l = (verdictOf(S.view[S.sel]).draw || []).slice(); const nd = g.d;
+    if (nd.type === "bos" || nd.type === "choch"){ const a = Math.min(nd.t1, nd.t2), b = Math.max(nd.t1, nd.t2); nd.t1 = a; nd.t2 = b; }
+    l[g.i] = nd; setVerdict({draw:l}); D.selected = g.i; dirty = true; };
+  window.addEventListener("pointermove", move, true); window.addEventListener("pointerup", up, true);
+}
+function askText(e, pt, idx){
+  const box = $("chart"), rc = box.getBoundingClientRect(), inp = document.createElement("input");
+  inp.className = "textin"; inp.placeholder = "Text, Enter to place"; inp.style.left = (e.clientX - rc.left) + "px"; inp.style.top = (e.clientY - rc.top - 12) + "px";
+  if (idx != null) inp.value = (verdictOf(S.view[S.sel]).draw || [])[idx].text || "";
+  box.appendChild(inp); setTimeout(() => inp.focus(), 0);
+  let done = false;
+  const finish = ok => { if (done) return; done = true; const v = inp.value.trim(); inp.remove();
+    if (ok && v){ if (idx != null){ const l = (verdictOf(S.view[S.sel]).draw || []).slice(); l[idx] = {...l[idx], text:v}; setVerdict({draw:l}); dirty = true; }
+      else commit({type:"text", t1:pt.t, p1:pt.p, text:v}); }
+    else setTool("select"); };
+  inp.addEventListener("keydown", ev => { ev.stopPropagation(); if (ev.key === "Enter") finish(true); else if (ev.key === "Escape") finish(false); });
+  inp.addEventListener("blur", () => finish(true));
 }
 function deleteSelected(){ const list = (verdictOf(S.view[S.sel]).draw || []).slice(); if (D.selected < 0 || D.selected >= list.length) return false;
   list.splice(D.selected, 1); setVerdict({draw:list}); D.selected = -1; renderList(); dirty = true; return true; }
@@ -768,12 +850,57 @@ function schematic(t){
     <p class="help">No candles in this file. For charts, build the run with <code>python -m tradekit.review_bundle &lt;trades.csv&gt;</code> and open the HTML it writes.</p></div>`;
 }
 
+/* ---------- "use my entry box": your trade replaces the code's ---------- */
+const TRADE_FIELDS = ["placed","dir","entry","stop","target","exit","entryT","exitT","R","status","risk","rr"];
+function myPos(t, set){ const v = (set || cur()).verdicts[t.key]; const l = (v && v.draw || []).filter(d => d.type === "pos"); return l.length ? l[l.length - 1] : null; }
+function applyMine(t, set){
+  set = set || cur(); if (!set) return;
+  if (!t._code){ t._code = {}; for (const k of TRADE_FIELDS) t._code[k] = t[k]; }
+  Object.assign(t, t._code); t.mine = false;
+  const v = set.verdicts[t.key] || {}, d = myPos(t, set); if (!d || v.mine === false) return;
+  Object.assign(t, simPos(d, set)); t.mine = true;
+}
+// your entry box, read the way you draw it: every level triggers when the chart (bid) price touches it,
+// and the spread is paid at the broker price: a buy fills at the ask (entry + spread), a short is closed
+// at the ask (stop / target + spread). Limit valid until the box's right edge; a candle that touches
+// both stop and target counts as the stop; no commission.
+function simPos(d, set){
+  const dir = d.p2 < d.p1 ? 1 : -1, entry = d.p1, stop = d.p2, target = d.p3, sp = spreadOf(set);
+  const fillPx = dir > 0 ? entry + sp : entry, stopPx = dir > 0 ? stop : stop + sp, tgtPx = dir > 0 ? target : target + sp;
+  const risk = (fillPx - stopPx) * dir, rr = risk > 0 ? (tgtPx - fillPx) * dir / risk : NaN;
+  const out = {placed:d.t1*1000, dir, entry, stop, target, risk, rr, exit:NaN, entryT:NaN, exitT:NaN, R:NaN, status:"nofill"};
+  const bars = set.candles.M1 && set.candles.M1.length ? set.candles.M1 : (set.candles.M5 || []);
+  if (!bars.length || !(risk > 0)){ out.status = "unknown"; return out; }
+  const R = px => dir * (px - fillPx) / risk, lost = () => ({exit:stop, R:R(stopPx), status:"loss"});
+  let i = lowerBound(bars, d.t1), filled = false;
+  for (; i < bars.length; i++){
+    const [tt, , h, l, c] = bars[i];
+    if (!filled){
+      if (tt > d.t2) return out; // never filled inside the box
+      if (dir > 0 ? l <= entry : h >= entry){ filled = true; out.entryT = tt*1000;
+        if (dir > 0 ? l <= stop : h >= stop){ Object.assign(out, lost(), {exitT:tt*1000}); return out; } }
+      continue;
+    }
+    if (dir > 0 ? l <= stop : h >= stop){ Object.assign(out, lost(), {exitT:tt*1000}); return out; }
+    if (dir > 0 ? h >= target : l <= target){ Object.assign(out, {exit:target, exitT:tt*1000, R:R(tgtPx), status:"win"}); return out; }
+    if (i + 1 < bars.length && bars[i+1][0] - tt > 6*3600){ Object.assign(out, {exit:c, exitT:tt*1000, R:R(dir > 0 ? c : c + sp), status:"open"}); return out; } // end of loaded candles
+  }
+  if (filled){ const b = bars[bars.length-1]; Object.assign(out, {exit:b[4], exitT:b[0]*1000, R:R(dir > 0 ? b[4] : b[4] + sp), status:"open"}); }
+  return out;
+}
+function spreadOf(set){ set = set || cur(); const v = store.get(set.key + ":spread", null); return Number.isFinite(v) ? v : (set.spread || 0); }
+function setSpread(v){ const s = cur(); if (!s || !Number.isFinite(v)) return; store.set(s.key + ":spread", v); s.trades.forEach(t => applyMine(t, s)); applyFilters(); render(); }
+function setUseMine(on){ const t = S.view[S.sel]; if (!t || !myPos(t)) return; setVerdict({mine:on}); applyMine(t); applyFilters(); render(); }
+function syncUseMine(t){ const se = $("spread"); if (document.activeElement !== se) se.value = spreadOf().toFixed(1); const cb = $("usemine"), has = !!(t && myPos(t)); cb.disabled = !has; cb.checked = has && verdictOf(t).mine !== false;
+  cb.parentElement.style.opacity = has ? 1 : .5; cb.parentElement.title = has ? "For this setup only: your entry box replaces the code's entry, stop and target, and the result is re-run on the candles." : "Draw an entry box (P) on this setup to use it instead of the code's."; }
+
 /* ---------- verdicts ---------- */
 function setVerdict(patch){
   const t = S.view[S.sel]; if (!t) return;
   const s = cur(); const v = Object.assign({v:"", tags:[], note:""}, s.verdicts[t.key], patch);
-  if (!v.v && !v.tags.length && !v.note && !(v.draw && v.draw.length)) delete s.verdicts[t.key]; else { v.at = new Date().toISOString(); s.verdicts[t.key] = v; }
+  if (!v.v && !v.tags.length && !v.note && !(v.draw && v.draw.length) && v.mine == null) delete s.verdicts[t.key]; else { v.at = new Date().toISOString(); s.verdicts[t.key] = v; }
   store.set(s.key, s.verdicts);
+  if (patch.draw){ const was = [t.mine, t.R, t.status].join(); applyMine(t); if ([t.mine, t.R, t.status].join() !== was || t.mine) renderDetail(); }
 }
 function verdictKey(v){
   const t = S.view[S.sel]; if (!t) return;
@@ -790,10 +917,10 @@ function toggleTag(tag){
 
 /* ---------- export ---------- */
 function exportCSV(){
-  const s = cur(); const out = [["id","placed","direction","entry","stop","label","note","tags","outcome","R","drawings"]];
+  const s = cur(); const out = [["id","placed","direction","entry","stop","label","note","tags","outcome","R","drawings","setup","target"]];
   let n = 0;
   for (const t of s.trades){ const v = s.verdicts[t.key]; if (!v || (!v.v && !(v.draw && v.draw.length))) continue; n++;
-    out.push([t.id, new Date(t.placed).toISOString().replace(".000Z","+00:00"), t.dir, t.entry, t.stop, v.v, v.note||"", (v.tags||[]).join("|"), statusText[t.status], Number.isFinite(t.R)?t.R.toFixed(2):"", v.draw && v.draw.length ? JSON.stringify(v.draw.map(d => ({...d, t1:isoS(d.t1), t2:d.t2!=null?isoS(d.t2):undefined}))) : ""]); }
+    out.push([t.id, new Date(t.placed).toISOString().replace(".000Z","+00:00"), t.dir, t.entry, t.stop, v.v, v.note||"", (v.tags||[]).join("|"), statusText[t.status], Number.isFinite(t.R)?t.R.toFixed(2):"", v.draw && v.draw.length ? JSON.stringify(v.draw.map(d => ({...d, t1:isoS(d.t1), t2:d.t2!=null?isoS(d.t2):undefined}))) : "", t.mine ? "mine" : "code", Number.isFinite(t.target) ? t.target : ""]); }
   return {n, text: out.map(r => r.map(csvCell).join(",")).join("\n") + "\n"};
 }
 const isoS = s => new Date(s*1000).toISOString().slice(0,19) + "Z";
@@ -944,6 +1071,9 @@ $("groupby").addEventListener("change", e => { S.groupby = e.target.value; rende
 $("risk").addEventListener("input", () => renderStats());
 $("dataset").addEventListener("change", e => { S.cur = +e.target.value; S.sel = 0; store.set("btr:last", cur().name); refreshDatasets(); applyFilters(); render(); });
 $("autonext").checked = store.get("btr:autonext", false);
+$("usemine").addEventListener("change", e => setUseMine(e.target.checked));
+$("spread").addEventListener("change", e => setSpread(parseFloat(e.target.value)));
+$("spread").addEventListener("keydown", e => e.stopPropagation());
 $("autonext").addEventListener("change", e => store.set("btr:autonext", e.target.checked));
 $("btn-load").onclick = () => $("file").click();
 $("file").addEventListener("change", e => { loadFiles([...e.target.files]); e.target.value = ""; });
@@ -974,7 +1104,8 @@ document.addEventListener("keydown", e => {
   else if (e.key === "Escape"){ if (D.tool !== "select" || D.draft) setTool("select"); else { D.selected = -1; dirty = true; } }
   else if ((e.key === "Delete" || e.key === "Backspace") && D.selected >= 0){ e.preventDefault(); deleteSelected(); }
   else if (k === "v") setTool("select"); else if (k === "l") setTool("line"); else if (k === "h") setTool("ray"); else if (k === "b") setTool("box"); else if (k === "f") setTool("fib");
-  else { const i = ["q","w","e","r","y"].indexOf(k); const tfs = availableTFs(); if (i >= 0 && tfs[i]){ S.tf = tfs[i]; store.set("btr:tf", S.tf); drawChart(S.view[S.sel]); } }
+  else if (k === "g") setTool("bos"); else if (k === "c") setTool("choch"); else if (k === "p") setTool("pos"); else if (k === "x") setTool("text"); else if (k === "m"){ const t = S.view[S.sel]; if (t) setUseMine(!t.mine); }
+  else { const tf = Object.keys(TF_KEYS).find(x => TF_KEYS[x].toLowerCase() === k); if (tf && availableTFs().includes(tf)){ S.tf = tf; store.set("btr:tf", S.tf); drawChart(S.view[S.sel]); } }
 });
 const retheme = () => { themeChart(); if (S.tab === "stats" && cur()) renderStats(); };
 try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", retheme); } catch(e){}
@@ -987,6 +1118,12 @@ async function boot(){
   // published copy: open the sample run that ships beside the page
   $("x-dl").hidden = true; // the hosted copy cannot save files; Copy works everywhere
   if (location.protocol === "file:"){ $("x-dl").hidden = false; render(); return; }
+  try{ // several runs: data/index.json = ["a.json", "b.json", ...], the last one opens first
+    const r = await fetch("data/index.json");
+    if (r.ok){ const list = await r.json(); let n = 0;
+      for (const p of list){ try{ const q = await fetch("data/" + p); if (q.ok){ addSet(fromBundle(await q.json(), p.replace(/\.json$/,""))); n++; } }catch(e){} }
+      if (n) return; }
+  }catch(e){}
   for (const [path, kind] of [["data/bundle.json","json"],["data/trades.csv","csv"]]){
     try{ const r = await fetch(path); if (!r.ok) continue; const txt = await r.text();
       if (kind === "json") addSet(fromBundle(JSON.parse(txt), "sample")); else addSet(makeSet(r.headers.get("x-name") || "US30_phantom_m5_2024-01_2025-10", parseCSV(txt)));

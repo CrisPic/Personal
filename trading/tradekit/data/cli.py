@@ -2,6 +2,7 @@
 
     python -m tradekit.data.cli download EURUSD GBPUSD --start 2023-01 --end 2024-12
     python -m tradekit.data.cli download all --start 2024-01 --end 2024-12
+    python -m tradekit.data.cli ticks US30 --start 2026-11-02 --end 2026-11-27
     python -m tradekit.data.cli check EURUSD
     python -m tradekit.data.cli show EURUSD H4 --start 2024-03-01 --end 2024-03-08
 """
@@ -103,6 +104,12 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--end", required=True, help="last month, YYYY-MM")
     d.add_argument("--force", action="store_true", help="download months that are already stored")
     d.add_argument("--workers", type=int, default=2, help="parallel days for Dukascopy (default 2; raise only if it is not throttling)")
+    t = sub.add_parser("ticks", help="download Dukascopy tick data day by day (large: fetch only the days you test)")
+    t.add_argument("instruments", nargs="+")
+    t.add_argument("--start", required=True, help="first day, YYYY-MM-DD")
+    t.add_argument("--end", required=True, help="last day, YYYY-MM-DD")
+    t.add_argument("--force", action="store_true")
+    t.add_argument("--workers", type=int, default=4, help="parallel hours per day")
     c = sub.add_parser("check", help="validate stored data")
     c.add_argument("instruments", nargs="+")
     s = sub.add_parser("show", help="print candles on any timeframe")
@@ -117,6 +124,18 @@ def main(argv: list[str] | None = None) -> int:
 
     if a.cmd == "download":
         return download(expand(a.instruments), a.start, a.end, a.force, a.workers)
+    if a.cmd == "ticks":
+        from . import ticks
+        failed = []
+        for name in expand(a.instruments):
+            inst = get_instrument(name)
+            if inst.source != "dukascopy":
+                print(f"{name}: ticks only from Dukascopy; skipped")
+                continue
+            failed += ticks.download_range(inst, date.fromisoformat(a.start), date.fromisoformat(a.end), a.workers, a.force)
+        if failed:
+            print(f"\n{len(failed)} days not stored; run the same command again later.")
+        return 2 if failed else 0
     if a.cmd == "check":
         return check(expand(a.instruments))
     return show(a.instrument, a.timeframe, a.start, a.end)
