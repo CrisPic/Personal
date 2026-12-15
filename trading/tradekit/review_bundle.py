@@ -5,7 +5,7 @@
     python -m tradekit.review_bundle review/x_outcomes.csv --instrument US30 --out review/x.html
 
 Writes one self-contained HTML file (the review app with the data inside):
-open it in a browser, step through the trades on M1/M5/M15/H1 charts, mark
+open it in a browser, step through the trades on M1/M2/M3/M5/M15/H1/H4 charts, mark
 each Take or Skip with reasons, and read the stats. `--json` writes only the
 data, for dropping into the published copy of the app.
 
@@ -26,19 +26,26 @@ import pandas as pd
 from .data.instruments import get_instrument
 from .data.resample import resample
 from .data.store import load_m1
+from .structure import find_breaks
 
 APP = Path(__file__).with_name("review_app.html")
 MARKER = "/*__BUNDLE__*/null"
 
 # Candles kept around each trade: (before the order, after the exit).
 WINDOWS = {
-    "M1": (pd.Timedelta(hours=3), pd.Timedelta(hours=1)),
-    "M5": (pd.Timedelta(hours=12), pd.Timedelta(hours=3)),
-    "M15": (pd.Timedelta(days=3), pd.Timedelta(hours=8)),
-    "H1": (pd.Timedelta(days=10), pd.Timedelta(days=1)),
+    "M1": (pd.Timedelta(hours=12), pd.Timedelta(hours=4)),
+    "M2": (pd.Timedelta(hours=24), pd.Timedelta(hours=6)),
+    "M3": (pd.Timedelta(hours=36), pd.Timedelta(hours=8)),
+    "M5": (pd.Timedelta(days=4), pd.Timedelta(days=1)),
+    "M15": (pd.Timedelta(days=15), pd.Timedelta(days=2)),
+    "H1": (pd.Timedelta(days=45), pd.Timedelta(days=5)),
+    "H4": (pd.Timedelta(days=120), pd.Timedelta(days=15)),
 }
+TFS = ("M1", "M2", "M3", "M5", "M15", "H1", "H4")
+POI_TFS = ("M15", "H1", "H4")  # order blocks found on these timeframes are drawn as POIs
+POI_SWING = 3  # swing size for the POI structure
 NO_EXIT = pd.Timedelta(hours=4)  # trades that never filled: show this long after the order
-MAX_SPAN = {"M1": pd.Timedelta(hours=10), "M5": pd.Timedelta(days=2)}  # cap very long trades
+MAX_SPAN = {"M1": pd.Timedelta(hours=36), "M2": pd.Timedelta(hours=48), "M3": pd.Timedelta(hours=72), "M5": pd.Timedelta(days=8)}  # cap very long trades
 
 
 def read_trades(path: str) -> pd.DataFrame:
@@ -106,6 +113,46 @@ def candle_rows(bars: pd.DataFrame, intervals, nd: int) -> list[list]:
     return [[s, *v] for s, *v in zip(secs, *cols)]
 
 
+def order_blocks(bars: pd.DataFrame, tf: str, intervals, nd: int, n: int = POI_SWING, life: int = 1500) -> list[list]:
+    """Order blocks left by every BOS / CHoCH on `tf`, as POI boxes.
+
+    Row: [tf, start, known, end, low, high, dir, kind, touch] with times in epoch seconds.
+    start = the order-block candle, known = when the break that made it closed,
+    end = the first close through the far side (the zone is spent), or None
+    while it still holds `life` candles later. Only boxes that overlap the
+    trade windows are kept. touch = the first candle after the break that comes
+    back into the zone (the zone is no longer fresh), or None.
+    """
+    if len(bars) < 3 * n + 2:
+        return []
+    ev = find_breaks(bars, n=n)
+    idx = bars.index
+    secs = ((idx - pd.Timestamp(0, tz="UTC")) // pd.Timedelta(seconds=1)).to_numpy()
+    close = bars["close"].to_numpy(float)
+    lows, highs = bars["low"].to_numpy(float), bars["high"].to_numpy(float)
+    wins = merge(intervals)
+    out, seen = [], set()
+    for e in ev:
+        key = (e.ob_bar, e.direction)
+        if key in seen:
+            continue
+        seen.add(key)
+        after = close[e.bar + 1:e.bar + 1 + life]
+        hit = np.flatnonzero(after < e.ob_low) if e.direction == 1 else np.flatnonzero(after > e.ob_high)
+        end = int(secs[e.bar + 1 + hit[0]]) if len(hit) else (None if e.bar + life >= len(idx) else int(secs[e.bar + life]))
+        start = int(secs[e.ob_bar])
+        stop = end if end is not None else int(secs[-1])
+        a, b = pd.Timestamp(start, unit="s", tz="UTC"), pd.Timestamp(stop, unit="s", tz="UTC")
+        if not any(a <= wb and b >= wa for wa, wb in wins):
+            continue
+        known = int(e.known_at.timestamp())
+        back = lows[e.bar + 1:e.bar + 1 + life] <= e.ob_high if e.direction == 1 else highs[e.bar + 1:e.bar + 1 + life] >= e.ob_low
+        tk = np.flatnonzero(back)
+        touch = int(secs[e.bar + 1 + tk[0]]) if len(tk) else None
+        out.append([tf, start, known, end, round(e.ob_low, nd), round(e.ob_high, nd), e.direction, e.kind, touch])
+    return out
+
+
 def _clean(v):
     if v is None or (isinstance(v, float) and not math.isfinite(v)):
         return None
@@ -123,25 +170,30 @@ def _clean(v):
 
 
 def build(trades_path: str, instrument: str | None = None, labels_path: str | None = None,
-          m1: pd.DataFrame | None = None, tfs=("M1", "M5", "M15", "H1")) -> dict:
+          m1: pd.DataFrame | None = None, tfs=TFS) -> dict:
     t = read_trades(trades_path)
     name = instrument or guess_instrument(trades_path, t)
     inst = get_instrument(name)
     candles = {}
     if m1 is None and len(t):
-        lo = (t.placed.min() - WINDOWS["H1"][0] - pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+        lo = (t.placed.min() - WINDOWS["H4"][0] - pd.Timedelta(days=5)).strftime("%Y-%m-%d")
         end_max = t["exit_time"].max() if "exit_time" in t.columns else pd.NaT
-        hi_ts = (end_max if pd.notna(end_max) else t.placed.max()) + pd.Timedelta(days=3)
+        hi_ts = max(end_max, t.placed.max()) if pd.notna(end_max) else t.placed.max()  # unfilled orders have no exit
+        hi_ts = hi_ts + pd.Timedelta(days=3)
         try:
             m1 = load_m1(name, lo, hi_ts.strftime("%Y-%m-%d"))
         except FileNotFoundError as e:
             print(f"warning: {e} The app will show levels without candles.", file=sys.stderr)
             m1 = None
     nd = decimals_for(inst.pip)
+    pois = []
     if m1 is not None and len(t):
         for tf in tfs:
             bars = m1 if tf == "M1" else resample(m1, tf, inst.chart_clock)
             candles[tf] = candle_rows(bars, spans(t, tf), nd)
+            if tf in POI_TFS:
+                pois += order_blocks(bars, tf, spans(t, "H1"), nd)
+    spread = float(m1["spread"].median()) if m1 is not None and "spread" in m1 and len(m1) else 0.0
     rows = [{k: _clean(v) for k, v in r.items()} for r in t.to_dict("records")]
     labels = []
     if labels_path:
@@ -157,6 +209,9 @@ def build(trades_path: str, instrument: str | None = None, labels_path: str | No
         "trades": rows,
         "labels": labels,
         "candles": candles,
+        "pois": pois,
+        "spread": round(spread, nd),
+        "windows": {tf: [int(a.total_seconds()), int(b.total_seconds())] for tf, (a, b) in WINDOWS.items()},
     }
 
 
@@ -175,7 +230,7 @@ def main(argv=None) -> int:
     ap.add_argument("trades", help="trades, outcomes or labels CSV")
     ap.add_argument("--instrument", help="e.g. US30 (default: from the file)")
     ap.add_argument("--labels", help="labels CSV to preload as verdicts")
-    ap.add_argument("--tfs", default="M1,M5,M15,H1", help="chart timeframes")
+    ap.add_argument("--tfs", default=",".join(TFS), help="chart timeframes")
     ap.add_argument("--out", help="output path (default: next to the CSV, .html or .json)")
     ap.add_argument("--json", action="store_true", help="write only the data, not the app")
     a = ap.parse_args(argv)
