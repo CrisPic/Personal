@@ -1,0 +1,63 @@
+{
+ "id": "tv.home.rows.box",
+ "version": "1.0.0",
+ "name": "Кино",
+ "description": "Русские и советские фильмы и сериалы",
+ "resources": [
+  "catalog"
+ ],
+ "types": [
+  "movie",
+  "series"
+ ],
+ "idPrefixes": [
+  "tt"
+ ],
+ "catalogs": [
+  {
+   "type": "movie",
+   "id": "new-year",
+   "name": "Новогоднее кино"
+  },
+  {
+   "type": "series",
+   "id": "ru-series",
+   "name": "Популярные сериалы"
+  },
+  {
+   "type": "movie",
+   "id": "ru-films",
+   "name": "Популярные фильмы"
+  },
+  {
+   "type": "series",
+   "id": "history",
+   "name": "История"
+  },
+  {
+   "type": "movie",
+   "id": "comedies",
+   "name": "Комедии"
+  },
+  {
+   "type": "series",
+   "id": "detectives",
+   "name": "Детективы"
+  },
+  {
+   "type": "movie",
+   "id": "stars",
+   "name": "Звёзды экрана"
+  },
+  {
+   "type": "movie",
+   "id": "soviet-films",
+   "name": "Советские фильмы"
+  },
+  {
+   "type": "series",
+   "id": "old-series",
+   "name": "Старые сериалы"
+  }
+ ]
+}
