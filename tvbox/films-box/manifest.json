@@ -21,6 +21,11 @@
   },
   {
    "type": "series",
+   "id": "history",
+   "name": "Египтологи"
+  },
+  {
+   "type": "series",
    "id": "ru-series",
    "name": "Популярные сериалы"
   },
@@ -28,11 +33,6 @@
    "type": "movie",
    "id": "ru-films",
    "name": "Популярные фильмы"
-  },
-  {
-   "type": "series",
-   "id": "history",
-   "name": "Египтологи"
   },
   {
    "type": "movie",
