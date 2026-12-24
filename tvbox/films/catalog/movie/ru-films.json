@@ -373,21 +373,6 @@
    "imdbRating": "6.6"
   },
   {
-   "id": "tt34322117",
-   "type": "movie",
-   "name": "На деревню дедушке",
-   "posterShape": "poster",
-   "releaseInfo": "2025",
-   "description": "10-летний Владик — гений нейросетей и мастер по избавлению от нянь. Когда маме срочно нужно уехать в командировку, ему приходится отправиться в деревню к дедушке, которого он ни разу в жизни не видел. Владик мечтает вернуться в город и попасть на важный IT-конкурс, а дед вовсе не намерен идти у него на поводу. Каждый из них уверен, что легко перехитрит другого, но эта встреча изменит их обоих.",
-   "genres": [
-    "Комедия",
-    "Семейный"
-   ],
-   "poster": "https://images.justwatch.com/poster/336179663/s332/na-derevniu-dedushke.jpg",
-   "background": "https://live.metahub.space/background/medium/tt34322117/img",
-   "imdbRating": "5.4"
-  },
-  {
    "id": "tt3560686",
    "type": "movie",
    "name": "Дурак",
@@ -773,6 +758,22 @@
    "poster": "https://images.justwatch.com/poster/334815024/s332/mommies-3.jpg",
    "background": "https://live.metahub.space/background/medium/tt4706690/img",
    "imdbRating": "4.4"
+  },
+  {
+   "id": "tt0403358",
+   "type": "movie",
+   "name": "Ночной дозор",
+   "posterShape": "poster",
+   "releaseInfo": "2004",
+   "description": "Все знают, что на ночных улицах опасно. Но в данном случае речь идёт не о преступниках и маньяках. Когда наступает ночь, и силы Зла властвуют безраздельно, можно столкнуться с теми, с кем не встретишься днём - тёмными магами, вампирами и прочей нечистью. Их сила столь велика, что справиться с ними обычным оружием невозможно.",
+   "genres": [
+    "Боевик",
+    "Фэнтези",
+    "Ужасы"
+   ],
+   "poster": "https://images.justwatch.com/poster/331314435/s332/night-watch.jpg",
+   "background": "https://images.metahub.space/background/medium/tt0403358/img",
+   "imdbRating": "6.4"
   }
  ]
 }

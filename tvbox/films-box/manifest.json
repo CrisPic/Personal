@@ -50,6 +50,11 @@
    "name": "Звёзды экрана"
   },
   {
+   "type": "series",
+   "id": "stars-series",
+   "name": "Звёзды сериалов"
+  },
+  {
    "type": "movie",
    "id": "soviet-films",
    "name": "Советские фильмы"
