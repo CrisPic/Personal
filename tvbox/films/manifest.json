@@ -1,0 +1,38 @@
+{
+ "id": "tv.home.rows",
+ "version": "1.0.0",
+ "name": "Кино",
+ "description": "Русские и советские фильмы и сериалы",
+ "resources": [
+  "catalog"
+ ],
+ "types": [
+  "movie",
+  "series"
+ ],
+ "idPrefixes": [
+  "tt"
+ ],
+ "catalogs": [
+  {
+   "type": "series",
+   "id": "ru-series",
+   "name": "Популярные сериалы"
+  },
+  {
+   "type": "movie",
+   "id": "ru-films",
+   "name": "Популярные фильмы"
+  },
+  {
+   "type": "series",
+   "id": "old-series",
+   "name": "Старые сериалы"
+  },
+  {
+   "type": "movie",
+   "id": "soviet-films",
+   "name": "Советские фильмы"
+  }
+ ]
+}
