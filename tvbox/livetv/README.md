@@ -6,4 +6,7 @@
   If the guide doesn't fill, add EPG sources `http://epg.it999.ru/epg.xml.gz` and `https://iptvx.one/epg/epg_lite.xml.gz`.
 - Refresh: re-run the checker, then rebuild this file from the picks.
 
+- `box.m3u`, `stick.m3u`: the lists for the two TV devices, built in the tv-launcher project.
+- `tv-stick.tsv`: the tiles of the "Телевизор" app on the stick (section, name, logo, target).
+
 `../config/nuvio-collections.json` is the "Streaming services" collection (Netflix, Prime Video, Disney+, Apple TV+, NOW, Paramount+; TMDB, region IT). Put it in the box's Download folder and use Settings → Collections → Import.
