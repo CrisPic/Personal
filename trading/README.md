@@ -2,6 +2,7 @@
 
 Research, backtesting and (later) live tools for prop-firm trading (FTMO 2-Step).
 The strategy rules live in the spec doc; this folder holds the code.
+For the full picture (goals, results, data locations, adding instruments) see [HANDOFF.md](HANDOFF.md).
 
 **Plan**
 1. Strategy rules + data foundation (done)
