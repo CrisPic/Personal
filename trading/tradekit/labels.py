@@ -68,10 +68,10 @@ def _set(p, kv: str):
         v = None
     elif isinstance(cur, bool):
         v = v.lower() in ("1", "true", "yes")
-    elif cur is None:
-        v = float(v)
-    elif isinstance(cur, tuple):
-        v = tuple(int(x) for x in v.split(","))
+    elif cur is None and k != "fib_band":
+        v = v if k == "entry_tf" else float(v)
+    elif isinstance(cur, tuple) or k == "fib_band":
+        v = tuple((float if "." in x else int)(x) for x in v.split(","))
     else:
         v = type(cur)(v)
     return replace(p, **{k: v})
@@ -81,11 +81,18 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="tradekit.labels")
     ap.add_argument("files", nargs="+")
     ap.add_argument("--instrument", default="US30")
-    ap.add_argument("--preset", choices=["v1", "v2"], default="v2")
+    ap.add_argument("--preset", choices=["v1", "v2", "phantom", "phantom_m5"], default="v2")
     ap.add_argument("--set", action="append", default=[], help="param=value, repeatable")
     ap.add_argument("--window", type=int, default=15)
     a = ap.parse_args(argv)
-    p = smc.cristian_v2() if a.preset == "v2" else smc.cristian(require_sweep=False, swing_n_ltf=3)
+    if a.preset == "phantom":
+        p = smc.phantom()
+    elif a.preset == "phantom_m5":
+        p = smc.phantom_m5()
+    elif a.preset == "v2":
+        p = smc.cristian_v2()
+    else:
+        p = smc.cristian(require_sweep=False, swing_n_ltf=3)
     names = {f.name for f in fields(p)}
     for kv in a.set:
         if kv.partition("=")[0] not in names:

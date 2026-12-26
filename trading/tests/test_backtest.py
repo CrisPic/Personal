@@ -310,3 +310,78 @@ def test_review_explains_setups_and_draws_htf(walk):
         assert review.htf_svg(h1[h1.index >= o.placed - pd.Timedelta(days=3)], o, "H1").count('class="wick"') == len(bars)
     html = review.page("EURUSD", walk, orders, ctx)
     assert html.count('class="why"') == len(orders) and "H1 · last 3 days" in html
+
+
+# ---------- structural-range CoC (Phantom rules) ----------
+
+from tradekit.structure_range import find_range_breaks  # noqa: E402
+
+# up impulse, a 3-candle pullback to 1.07, BOS above 1.10, a 2-candle dip to 1.12,
+# BOS above 1.13, then a fall through the 1.12 higher low
+RANGE_UP = [1.0, 1.01, 1.02, 1.03, 1.04, 1.06, 1.08, 1.10, 1.09, 1.08, 1.07, 1.09, 1.11, 1.13,
+            1.12, 1.125, 1.14, 1.16, 1.15, 1.13, 1.12, 1.10, 1.08, 1.06, 1.05]
+
+
+def test_range_choch_only_at_the_protected_low():
+    ev = find_range_breaks(candles(RANGE_UP), min_pullback=2, hard_close=False)
+    kinds = [(e.kind, e.direction) for e in ev]
+    assert kinds == [("INIT", 1), ("BOS", 1), ("BOS", 1), ("CHoCH", -1)]
+    choch = ev[-1]
+    assert choch.level == pytest.approx(1.12)  # the higher low, not an internal swing
+    assert choch.bar == 21  # the first close below 1.12
+    assert choch.origin_price == pytest.approx(1.16)  # the leg starts at the range high
+    bos = ev[1]
+    assert bos.level == pytest.approx(1.10) and bos.origin_price == pytest.approx(1.07)
+
+
+def test_range_bos_takes_the_pullback_low_as_the_new_higher_low():
+    closes = RANGE_UP[:14] + [1.12, 1.125, 1.115, 1.11, 1.12, 1.14]
+    ev = find_range_breaks(candles(closes), min_pullback=2, hard_close=False)
+    assert [e.kind for e in ev] == ["INIT", "BOS", "BOS"]
+    assert ev[-1].level == pytest.approx(1.13)
+    assert ev[-1].origin_price == pytest.approx(1.11)  # lowest low of the whole pullback
+
+
+def test_range_flags_far_fewer_choch_than_swing_breaks(walk):
+    # internal swings never count, so a random walk gives far fewer CHoCHs
+    old = sum(e.kind == "CHoCH" for e in find_breaks(walk, n=2))
+    new = sum(e.kind == "CHoCH" for e in find_range_breaks(walk, min_pullback=2, hard_close=False))
+    assert 0 < new < old * 0.7
+
+
+def test_one_candle_dip_is_not_a_pullback():
+    # 1.13 -> 1.125 is a single candle: 1.13 never becomes a locked high, so the close
+    # above it continues the impulse instead of printing a BOS
+    closes = RANGE_UP[:14] + [1.125, 1.14, 1.16]
+    ev = find_range_breaks(candles(closes), min_pullback=2, hard_close=False)
+    assert [e.kind for e in ev] == ["INIT", "BOS"]
+
+
+def test_hard_close_waits_for_a_candle_opening_beyond():
+    plain = find_range_breaks(candles(RANGE_UP), hard_close=False)
+    hard = find_range_breaks(candles(RANGE_UP), hard_close=True)
+    assert [e.kind for e in hard] == [e.kind for e in plain]
+    # every confirmed break comes one candle later here: the next candle opens beyond the level
+    assert [e.bar for e in hard][1:] == [e.bar + 1 for e in plain][1:]
+
+
+def test_hard_close_cancels_a_fakeout():
+    # close above the locked 1.10 high, then straight back below it: no BOS
+    closes = RANGE_UP[:12] + [1.105, 1.09, 1.08, 1.075]
+    ev = find_range_breaks(candles(closes), hard_close=True)
+    assert [e.kind for e in ev] == ["INIT"]
+    ev = find_range_breaks(candles(closes), hard_close=False)
+    assert [e.kind for e in ev] == ["INIT", "BOS"]
+
+
+def test_phantom_preset_orders_are_valid(walk):
+    df, inst = walk, get_instrument("EURUSD")
+    for ltf in ("M1", "M5"):
+        for od in smc.generate(df, inst, smc.phantom(ltf=ltf, fib_band=None, origin_in_zone=None)):
+            assert od.meta["kind"] == "CHoCH"
+            if od.direction == 1:
+                assert od.stop < od.entry < od.target
+                assert od.entry <= od.meta["ltf_ob_high"] + 1e-9
+            else:
+                assert od.target < od.entry < od.stop
+                assert od.entry >= od.meta["ltf_ob_low"] - 1e-9
